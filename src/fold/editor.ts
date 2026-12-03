@@ -1,0 +1,408 @@
+// Folding inside the normal editor (live preview): read and edit in the same place.
+// Sentences the AI did not pick are hidden; putting the cursor in a paragraph opens it.
+
+import { Extension, Range, StateEffect, StateField, EditorState } from "@codemirror/state";
+import { Decoration, DecorationSet, EditorView, Panel, PluginValue, ViewPlugin, ViewUpdate, showPanel } from "@codemirror/view";
+import { editorInfoField } from "obsidian";
+import { Block, Unit, docOffset, docRanges, parseBlocks, sentenceStarts } from "./blocks";
+import { Pick as SentencePick, pickSentences, trivialPick } from "./ai";
+import { chatWithRequestUrl } from "./request";
+
+export type Level = 1 | 2 | 3 | 4;
+const LEVELS = ["原文", "关键句", "骨架", "标题"];
+
+/** What the editor needs from the plugin. */
+export interface FoldHost {
+	cache: Map<string, SentencePick>;
+	settings: { apiKey: string; baseUrl: string; model: string; lastLevel: Level };
+	addPicks(picks: Map<string, SentencePick>): void;
+	openSettings(): void;
+	/** The level a note was last left folded at, or null if it was not folded. */
+	foldedLevel(path: string): Level | null;
+	rememberFold(path: string, level: Level | null): void;
+}
+
+interface Status {
+	text: string;
+	action?: { label: string; run: () => void };
+}
+
+interface FoldState {
+	on: boolean;
+	level: Level;
+	quiz: boolean;
+	loading: boolean;
+	status: Status | null;
+	blocks: Block[];
+	hasHeadings: boolean;
+	deco: DecorationSet;
+	hidden: DecorationSet;
+}
+
+export const setFold = StateEffect.define<Partial<Pick<FoldState, "on" | "level" | "quiz">>>();
+const setLoading = StateEffect.define<{ loading: boolean; status: Status | null }>();
+const picksChanged = StateEffect.define<null>();
+
+const hideInline = Decoration.replace({});
+const hideBlock = Decoration.replace({ block: true });
+const faint = Decoration.mark({ class: "mt-faint" });
+const pending = Decoration.mark({ class: "mt-pending" });
+
+export interface Fold {
+	extension: Extension;
+	/** Turns folding on (at the last used level) or off. */
+	toggle(view: EditorView): void;
+	/** Folds to a level, turning folding on if needed. */
+	setLevel(view: EditorView, level: Level): void;
+}
+
+export function createFold(host: FoldHost): Fold {
+	const pickFor = (u: Unit) => trivialPick(u) ?? host.cache.get(u.hash) ?? null;
+
+	const computeDeco = (state: EditorState, fs: FoldState): { deco: DecorationSet; hidden: DecorationSet } => {
+		if (!fs.on || fs.level === 1) return { deco: Decoration.none, hidden: Decoration.none };
+		const doc = state.doc;
+		const head = state.selection.main.head;
+		const marks: Range<Decoration>[] = [];
+		const hides: Range<Decoration>[] = [];
+
+		// Whole blocks to hide, as runs of lines (including the blank lines after them).
+		const lineRuns: [number, number][] = [];
+		fs.blocks.forEach((b, idx) => {
+			const hideAll = fs.level === 4 ? b.kind !== "heading" : b.kind === "other";
+			if (!hideAll) return;
+			const last = (fs.blocks[idx + 1]?.start ?? doc.lines) - 1;
+			const prev = lineRuns[lineRuns.length - 1];
+			if (prev && prev[1] + 1 >= b.start) prev[1] = last;
+			else lineRuns.push([b.start, last]);
+		});
+		for (const [a, b] of lineRuns) {
+			const from = doc.line(a + 1).from;
+			const to = doc.line(Math.min(b + 1, doc.lines)).to;
+			if (to > from) hides.push(hideBlock.range(from, to));
+		}
+
+		if (fs.level === 2 || fs.level === 3) {
+			for (const b of fs.blocks) {
+				const units = b.kind === "para" ? [b.unit] : b.kind === "list" ? b.items.map((it) => it.unit) : [];
+				for (const u of units) {
+					if (u.pieces.length === 0) continue;
+					const pick = pickFor(u);
+					const all = docRanges(u, 0, u.text.length);
+					if (!pick) {
+						for (const [a, c] of all) marks.push(pending.range(a, c));
+						continue;
+					}
+					const shown = fs.level === 2 ? pick.key : [pick.core];
+					const starts = sentenceStarts(u);
+					const unitFrom = all[0][0];
+					const unitTo = all[all.length - 1][1];
+					const active = head >= unitFrom && head <= unitTo;
+
+					if (active) {
+						// The paragraph being read or edited opens up; what was not picked is faint.
+						u.sentences.forEach((_, k) => {
+							if (shown.includes(k)) return;
+							for (const [a, c] of docRanges(u, starts[k], starts[k + 1])) marks.push(faint.range(a, c));
+						});
+					} else if (!(fs.quiz && fs.level === 3)) {
+						// Hide runs of sentences that were not picked.
+						let k = 0;
+						while (k < u.sentences.length) {
+							if (shown.includes(k)) {
+								k++;
+								continue;
+							}
+							let end = k;
+							while (end + 1 < u.sentences.length && !shown.includes(end + 1)) end++;
+							const from = docOffset(u, starts[k], false);
+							const to = docOffset(u, Math.min(starts[end + 1], u.text.length), true);
+							if (to > from) hides.push(hideInline.range(from, to));
+							k = end + 1;
+						}
+					}
+				}
+			}
+		}
+		return { deco: Decoration.set([...marks, ...hides], true), hidden: Decoration.set(hides, true) };
+	};
+
+	const field = StateField.define<FoldState>({
+		create: () => ({
+			on: false,
+			level: host.settings.lastLevel,
+			quiz: false,
+			loading: false,
+			status: null,
+			blocks: [],
+			hasHeadings: false,
+			deco: Decoration.none,
+			hidden: Decoration.none,
+		}),
+		update(v, tr) {
+			let next = v;
+			let redo = false;
+			for (const e of tr.effects) {
+				if (e.is(setFold)) {
+					next = { ...next, ...e.value };
+					if (!next.on) next.status = null;
+					redo = true;
+				} else if (e.is(setLoading)) {
+					next = { ...next, ...e.value };
+				} else if (e.is(picksChanged)) {
+					redo = true;
+				}
+			}
+			if (!next.on) {
+				return next === v ? v : { ...next, blocks: [], deco: Decoration.none, hidden: Decoration.none };
+			}
+			if (tr.docChanged || (redo && v.blocks.length === 0 && !v.on)) {
+				const blocks = parseBlocks(tr.state.doc.toString());
+				next = { ...next, blocks, hasHeadings: blocks.some((b) => b.kind === "heading") };
+				redo = true;
+			}
+			if (tr.selection) redo = true;
+			if (!redo) return next;
+			if (next === v) next = { ...v };
+			Object.assign(next, computeDeco(tr.state, next));
+			return next;
+		},
+		provide: (f) => [
+			EditorView.decorations.from(f, (v) => v.deco),
+			EditorView.atomicRanges.of((view) => view.state.field(f).hidden),
+			showPanel.from(f, (v) => (v.on ? makePanel : null)),
+		],
+	});
+
+	// ---------- level changes that keep your place ----------
+
+	const pinned = new WeakMap<EditorView, number>();
+	const ownScrollUntil = new WeakMap<EditorView, number>();
+
+	const topPos = (view: EditorView) => {
+		const rect = view.scrollDOM.getBoundingClientRect();
+		return view.lineBlockAtHeight(rect.top + 8 - view.documentTop).from;
+	};
+
+	const changeLevel = (view: EditorView, level: Level) => {
+		const fs = view.state.field(field);
+		if (level === 4 && !fs.hasHeadings) return;
+		if (fs.on && level === fs.level) return;
+		const anchor = Math.min(pinned.get(view) ?? topPos(view), view.state.doc.length);
+		view.dispatch({
+			effects: [setFold.of({ on: true, level }), EditorView.scrollIntoView(anchor, { y: "start" })],
+		});
+		pinned.set(view, anchor);
+		ownScrollUntil.set(view, Date.now() + 250);
+	};
+
+	// ---------- the level bar ----------
+
+	function makePanel(view: EditorView): Panel {
+		const dom = createDiv({ cls: "mt-panel" });
+		const bar = dom.createDiv({ cls: "mt-bar" });
+		const seg = bar.createDiv({ cls: "mt-seg" });
+		const segEls = LEVELS.map((name, i) => {
+			const el = seg.createEl("button", { text: name, cls: "mt-seg-btn" });
+			el.addEventListener("click", () => changeLevel(view, (i + 1) as Level));
+			return el;
+		});
+		const quizEl = bar.createEl("button", { text: "自测", cls: "mt-quiz-btn" });
+		quizEl.addEventListener("click", () => view.dispatch({ effects: setFold.of({ quiz: !view.state.field(field).quiz }) }));
+		const progress = bar.createDiv({ cls: "mt-progress" });
+		const status = dom.createDiv({ cls: "mt-status" });
+		// Taps on the bar must not move the cursor or open the phone keyboard.
+		dom.addEventListener("mousedown", (e) => e.preventDefault());
+
+		let shownStatus: Status | null | undefined;
+		const render = () => {
+			const fs = view.state.field(field);
+			segEls.forEach((el, i) => {
+				el.toggleClass("is-active", i + 1 === fs.level);
+				el.toggleClass("is-disabled", i === 3 && !fs.hasHeadings);
+			});
+			quizEl.toggle(fs.level === 3);
+			quizEl.toggleClass("is-active", fs.quiz);
+			progress.toggleClass("is-active", fs.loading);
+			if (fs.status !== shownStatus) {
+				shownStatus = fs.status;
+				status.empty();
+				if (fs.status) {
+					status.createSpan({ text: fs.status.text });
+					const act = fs.status.action;
+					if (act) status.createEl("a", { text: act.label, cls: "mt-status-action" }).addEventListener("click", act.run);
+				}
+			}
+		};
+		render();
+		return { dom, top: true, update: render };
+	}
+
+	// ---------- per-note state, fetching picks, gestures ----------
+
+	class FoldPlugin implements PluginValue {
+		private path: string | null = null;
+		private timer = 0;
+		private inflight = false;
+		private wheelAcc = 0;
+		private wheelLast = 0;
+		private pinchBase = 0;
+
+		constructor(private view: EditorView) {
+			view.scrollDOM.addEventListener("scroll", this.onScroll);
+			view.scrollDOM.addEventListener("wheel", this.onWheel, { passive: false });
+			view.dom.addEventListener("touchstart", this.onTouchStart);
+			view.dom.addEventListener("touchmove", this.onTouchMove, { passive: false });
+			this.syncFile();
+		}
+
+		update(u: ViewUpdate) {
+			const before = u.startState.field(field);
+			const fs = u.state.field(field);
+			this.syncFile();
+			if (u.docChanged) pinned.delete(this.view);
+			if (this.path && (before.on !== fs.on || before.level !== fs.level)) {
+				host.rememberFold(this.path, fs.on ? fs.level : null);
+				if (fs.on) host.settings.lastLevel = fs.level;
+			}
+			if (fs.on && (!before.on || u.docChanged || u.transactions.some((t) => t.effects.some((e) => e.is(picksChanged))))) {
+				this.schedule(u.docChanged && before.on ? 3000 : 300);
+			}
+		}
+
+		destroy() {
+			window.clearTimeout(this.timer);
+			this.view.scrollDOM.removeEventListener("scroll", this.onScroll);
+			this.view.scrollDOM.removeEventListener("wheel", this.onWheel);
+			this.view.dom.removeEventListener("touchstart", this.onTouchStart);
+			this.view.dom.removeEventListener("touchmove", this.onTouchMove);
+		}
+
+		/** When the editor shows another note, fold it as that note was left. */
+		private syncFile() {
+			const path = this.view.state.field(editorInfoField, false)?.file?.path ?? null;
+			if (path === this.path) return;
+			this.path = path;
+			const level = path ? host.foldedLevel(path) : null;
+			const fs = this.view.state.field(field);
+			if (fs.on !== (level !== null) || (level !== null && fs.level !== level)) {
+				queueMicrotask(() => this.view.dispatch({ effects: setFold.of(level ? { on: true, level } : { on: false }) }));
+			}
+		}
+
+		private schedule(delay: number) {
+			window.clearTimeout(this.timer);
+			this.timer = window.setTimeout(() => this.fetch(), delay);
+		}
+
+		private async fetch() {
+			const view = this.view;
+			const fs = view.state.field(field);
+			if (!fs.on || this.inflight) return;
+			const todo = new Map<string, Unit>();
+			for (const b of fs.blocks) {
+				const units = b.kind === "para" ? [b.unit] : b.kind === "list" ? b.items.map((it) => it.unit) : [];
+				for (const u of units) if (!trivialPick(u) && !host.cache.has(u.hash)) todo.set(u.hash, u);
+			}
+			if (todo.size === 0) {
+				if (fs.status) view.dispatch({ effects: setLoading.of({ loading: false, status: null }) });
+				return;
+			}
+			const { apiKey, baseUrl, model } = host.settings;
+			if (!apiKey) {
+				view.dispatch({
+					effects: setLoading.of({
+						loading: false,
+						status: { text: "需要 DeepSeek 密钥才能折叠成关键句和骨架", action: { label: "去设置", run: () => host.openSettings() } },
+					}),
+				});
+				return;
+			}
+			this.inflight = true;
+			view.dispatch({ effects: setLoading.of({ loading: true, status: null }) });
+			const title = view.state.field(editorInfoField, false)?.file?.basename ?? "";
+			const { missing, error } = await pickSentences(chatWithRequestUrl, { apiKey, baseUrl, model }, title, [...todo.values()], (picks) => {
+				host.addPicks(picks);
+				view.dispatch({ effects: picksChanged.of(null) });
+			});
+			this.inflight = false;
+			const status: Status | null =
+				missing > 0
+					? { text: `有 ${missing} 段没取到关键句${error ? `：${error}` : ""}`, action: { label: "重试", run: () => this.fetch() } }
+					: null;
+			view.dispatch({ effects: setLoading.of({ loading: false, status }) });
+		}
+
+		private onScroll = () => {
+			if (Date.now() > (ownScrollUntil.get(this.view) ?? 0)) pinned.delete(this.view);
+		};
+
+		// Ctrl/⌘ + scroll and a two-finger pinch fold and unfold, like zooming a map.
+		private onWheel = (e: WheelEvent) => {
+			if (!(e.ctrlKey || e.metaKey) || !this.view.state.field(field).on) return;
+			e.preventDefault();
+			this.wheelAcc += e.deltaY;
+			const now = Date.now();
+			if (Math.abs(this.wheelAcc) < 60 || now - this.wheelLast < 250) return;
+			this.step(this.wheelAcc > 0 ? 1 : -1);
+			this.wheelAcc = 0;
+			this.wheelLast = now;
+		};
+
+		private onTouchStart = (e: TouchEvent) => {
+			this.pinchBase = e.touches.length === 2 ? dist(e.touches) : 0;
+		};
+
+		private onTouchMove = (e: TouchEvent) => {
+			if (e.touches.length !== 2 || this.pinchBase === 0 || !this.view.state.field(field).on) return;
+			e.preventDefault();
+			const ratio = dist(e.touches) / this.pinchBase;
+			if (ratio < 0.75 || ratio > 1.35) {
+				this.step(ratio < 1 ? 1 : -1);
+				this.pinchBase = dist(e.touches);
+			}
+		};
+
+		private step(dir: 1 | -1) {
+			const fs = this.view.state.field(field);
+			let next = fs.level + dir;
+			if (next === 4 && !fs.hasHeadings) next = 3;
+			if (next >= 1 && next <= 4) changeLevel(this.view, next as Level);
+		}
+	}
+
+	// At 标题, clicking a heading opens the full text there.
+	const headingJump = EditorView.domEventHandlers({
+		click(_e, view) {
+			if (view.state.field(field).level !== 4 || !view.state.field(field).on) return false;
+			window.setTimeout(() => {
+				const pos = view.state.selection.main.head;
+				const line = view.state.doc.lineAt(pos);
+				if (!/^#{1,6}\s/.test(line.text)) return;
+				pinned.delete(view);
+				view.dispatch({ effects: [setFold.of({ level: 1 }), EditorView.scrollIntoView(line.from, { y: "start" })] });
+			}, 0);
+			return false;
+		},
+	});
+
+	return {
+		extension: [field, ViewPlugin.fromClass(FoldPlugin), headingJump],
+		toggle(view) {
+			const fs = view.state.field(field, false);
+			if (!fs) return;
+			if (fs.on) {
+				view.dispatch({ effects: setFold.of({ on: false }) });
+				return;
+			}
+			view.dispatch({ effects: setFold.of({ on: true }) });
+			const level = host.settings.lastLevel === 4 && !view.state.field(field).hasHeadings ? 2 : host.settings.lastLevel;
+			view.dispatch({ effects: setFold.of({ on: false }) });
+			changeLevel(view, level);
+		},
+		setLevel: changeLevel,
+	};
+}
+
+const dist = (t: TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+

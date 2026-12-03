@@ -119,3 +119,23 @@ test("pickSentences reports failures and missing answers", async () => {
 	assert.equal(result.error, "HTTP 401");
 	assert.equal(got.size, 0);
 });
+
+test("units know where their text sits in the note", async () => {
+	const { docOffset, docRanges, sentenceStarts } = await import("../src/fold/blocks.ts");
+	const note = "# 标题\n\n> 第一句。\n> 第二句。\n\n- 条目甲。条目乙。\n  续行丙。\n\n普通段。第二句。";
+	const blocks = parseBlocks(note);
+	const [quote, list, para] = unitsOf(blocks);
+	// Every sentence maps back to the exact text in the note.
+	for (const u of [quote, list, para]) {
+		const st = sentenceStarts(u);
+		u.sentences.forEach((s, k) => {
+			const got = docRanges(u, st[k], st[k + 1]).map(([a, b]) => note.slice(a, b)).join("\n");
+			assert.equal(got, s.replace(/\n$/, ""));
+		});
+	}
+	// Hiding the second quote line swallows the line break and the "> " before it.
+	const st = sentenceStarts(quote);
+	assert.equal(note.slice(docOffset(quote, st[1], false), docOffset(quote, st[2], true)), "\n> 第二句。");
+	assert.equal(note.slice(docOffset(list, sentenceStarts(list)[2], false), docOffset(list, list.text.length, true)), "\n  续行丙。");
+	assert.deepEqual(blocks.map((b) => [b.kind, b.start, b.end]), [["heading", 0, 0], ["para", 2, 3], ["list", 5, 6], ["para", 8, 8]]);
+});

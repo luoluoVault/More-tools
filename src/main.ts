@@ -1,6 +1,7 @@
 import { App, Editor, EditorChange, MarkdownView, Menu, Plugin, PluginSettingTab, Setting, WorkspaceLeaf, debounce } from "obsidian";
 import { spaceLines } from "./spacing";
-import { FOLD_VIEW, FoldView } from "./fold/view";
+import type { EditorView } from "@codemirror/view";
+import { Fold, Level, createFold } from "./fold/editor";
 import type { Pick } from "./fold/ai";
 
 // Obsidian stores its interface language in localStorage ("zh", "zh-TW", "en", ...).
@@ -12,7 +13,9 @@ interface Settings {
 	apiKey: string;
 	baseUrl: string;
 	model: string;
-	lastLevel: 1 | 2 | 3 | 4;
+	lastLevel: Level;
+	/** Notes left folded, and at which level. */
+	folded: Record<string, Level>;
 	/** AI picks by paragraph hash: [key sentence numbers, core sentence number]. */
 	picks: Record<string, [number[], number]>;
 }
@@ -22,34 +25,44 @@ const DEFAULTS: Settings = {
 	baseUrl: "https://api.deepseek.com",
 	model: "deepseek-chat",
 	lastLevel: 2,
+	folded: {},
 	picks: {},
 };
 
 export default class MoreToolsPlugin extends Plugin {
 	settings: Settings = { ...DEFAULTS };
 	cache = new Map<string, Pick>();
+	private fold!: Fold;
 	private headerButtons = new WeakSet<MarkdownView>();
 	private headerEls: HTMLElement[] = [];
 
 	async onload() {
 		const data = (await this.loadData()) as Partial<Settings> | null;
-		this.settings = { ...DEFAULTS, ...data, picks: data?.picks ?? {} };
+		this.settings = { ...DEFAULTS, ...data, picks: data?.picks ?? {}, folded: data?.folded ?? {} };
 		for (const [hash, [key, core]] of Object.entries(this.settings.picks)) this.cache.set(hash, { key, core });
 
-		this.registerView(FOLD_VIEW, (leaf) => new FoldView(leaf, this));
+		this.fold = createFold(this);
+		this.registerEditorExtension(this.fold.extension);
 		this.addSettingTab(new MoreToolsSettingTab(this.app, this));
 
 		this.addCommand({
-			id: "fold-read",
-			name: "折叠阅读",
+			id: "fold-toggle",
+			name: "折叠阅读：开 / 关",
 			icon: "layers",
-			checkCallback: (checking) => {
-				const view = this.app.workspace.getActiveViewOfType(MarkdownView);
-				if (!view?.file) return false;
-				if (!checking) this.openFold(view.leaf, view.file.path);
-				return true;
+			editorCallback: (_editor, ctx) => {
+				if (ctx instanceof MarkdownView) this.toggleFold(ctx);
 			},
 		});
+		(["原文", "关键句", "骨架", "标题"] as const).forEach((name, i) =>
+			this.addCommand({
+				id: `fold-level-${i + 1}`,
+				name: `折叠到${name}`,
+				editorCallback: (_editor, ctx) => {
+					const cm = ctx instanceof MarkdownView ? this.cmOf(ctx) : null;
+					if (cm) this.fold.setLevel(cm, (i + 1) as Level);
+				},
+			}),
+		);
 
 		// A one-tap button in the header of every note, on desktop and mobile.
 		const addButtons = () =>
@@ -57,14 +70,29 @@ export default class MoreToolsPlugin extends Plugin {
 				const view = leaf.view;
 				if (!(view instanceof MarkdownView) || this.headerButtons.has(view)) return;
 				this.headerButtons.add(view);
-				this.headerEls.push(
-					view.addAction("layers", "折叠阅读", () => {
-						if (view.file) this.openFold(view.leaf, view.file.path);
-					}),
-				);
+				this.headerEls.push(view.addAction("layers", "折叠阅读", () => this.toggleFold(view)));
 			});
 		this.app.workspace.onLayoutReady(addButtons);
 		this.registerEvent(this.app.workspace.on("layout-change", addButtons));
+
+		// Keep the remembered fold level with a note when it is renamed or deleted.
+		this.registerEvent(
+			this.app.vault.on("rename", (file, oldPath) => {
+				const level = this.settings.folded[oldPath];
+				if (level === undefined) return;
+				delete this.settings.folded[oldPath];
+				this.settings.folded[file.path] = level;
+				this.saveSoon();
+			}),
+		);
+		this.registerEvent(
+			this.app.vault.on("delete", (file) => {
+				if (file.path in this.settings.folded) {
+					delete this.settings.folded[file.path];
+					this.saveSoon();
+				}
+			}),
+		);
 
 		this.addCommand({
 			id: "add-cjk-spacing",
@@ -89,8 +117,27 @@ export default class MoreToolsPlugin extends Plugin {
 		this.headerEls.forEach((el) => el.remove());
 	}
 
-	private openFold(leaf: WorkspaceLeaf, path: string) {
-		leaf.setViewState({ type: FOLD_VIEW, state: { file: path, level: this.settings.lastLevel }, active: true });
+	private cmOf(view: MarkdownView): EditorView | null {
+		return (view.editor as unknown as { cm?: EditorView }).cm ?? null;
+	}
+
+	/** Folding works in the editor, so a note in reading view switches to editing first. */
+	private async toggleFold(view: MarkdownView) {
+		if (view.getMode() === "preview") {
+			await view.setState({ ...view.getState(), mode: "source" }, { history: false });
+		}
+		const cm = this.cmOf(view);
+		if (cm) this.fold.toggle(cm);
+	}
+
+	foldedLevel(path: string): Level | null {
+		return this.settings.folded[path] ?? null;
+	}
+
+	rememberFold(path: string, level: Level | null) {
+		if (level === null) delete this.settings.folded[path];
+		else this.settings.folded[path] = level;
+		this.saveSoon();
 	}
 
 	openSettings() {
@@ -104,11 +151,6 @@ export default class MoreToolsPlugin extends Plugin {
 			this.cache.set(hash, pick);
 			this.settings.picks[hash] = [pick.key, pick.core];
 		}
-		this.saveSoon();
-	}
-
-	rememberLevel(level: 1 | 2 | 3 | 4) {
-		this.settings.lastLevel = level;
 		this.saveSoon();
 	}
 

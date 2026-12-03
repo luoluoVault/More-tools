@@ -4,20 +4,21 @@ A growing set of small writing tools for [Obsidian](https://obsidian.md). Works 
 
 ## 折叠阅读
 
-Tap the layers icon at the top of a note to read it folded:
+Fold a note right in the editor: read and edit in the same place. Tap the layers icon at the top of a note (or run 「折叠阅读：开 / 关」); a small bar appears above the note:
 
 | Level | Shows |
 |---|---|
 | 原文 | the whole note |
 | 关键句 | 1–3 sentences of each paragraph, word for word |
 | 骨架 | one sentence per paragraph, word for word |
-| 标题 | headings only; tap one to jump there |
+| 标题 | headings only; click one to open the full text there |
 
-The model (DeepSeek by default) only answers with sentence numbers, so every word shown is the author's. Picks are cached, so a note costs one request the first time and none after; only changed paragraphs are asked again.
+The model (DeepSeek by default) only answers with sentence numbers, so every word shown is the author's. Picks are cached: a note costs one request the first time and none after; an edited paragraph is asked again a few seconds after you stop typing.
 
-- Switch levels with the bar, keys 1–4, Ctrl/⌘ + scroll, or a two-finger pinch.
-- Tap a folded paragraph to see the rest of it faintly.
-- 自测 (at 骨架): paragraphs show in full; think of the point, then tap to see which sentence was picked.
+- Click into a folded paragraph to open it: the sentences that were not picked show faintly, and you can edit anything.
+- Switch levels with the bar, Ctrl/⌘ + scroll, a two-finger pinch, or the 「折叠到…」 commands (bindable to hotkeys).
+- Each note remembers whether it was folded and at which level.
+- 自测 (at 骨架): paragraphs show in full; think of the point, then click into the paragraph to see which sentence was picked.
 - Settings → More Tools: DeepSeek API key, model, endpoint.
 
 ## Add spaces between Chinese and English
