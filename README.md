@@ -2,6 +2,10 @@
 
 A growing set of small writing tools for [Obsidian](https://obsidian.md). Works on desktop, iOS and Android.
 
+## 阅读和编辑用同一个视图
+
+Obsidian has two views of a note, editing and reading, and the layout jumps when you switch. With this on (the default), every note opens in live preview, which already renders as you write, and the reading view is switched off: its button is hidden and a note that opens in reading view turns to live preview. Turn it off in Settings → More Tools to get Obsidian's original setup back.
+
 ## 折叠阅读
 
 Fold a note right in the editor: read and edit in the same place. Tap the layers icon at the top of a note (or run 「折叠阅读：开 / 关」); a small bar appears above the note:
