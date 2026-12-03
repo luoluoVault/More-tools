@@ -1,10 +1,10 @@
 {
-  "id": "more-tools",
-  "name": "More Tools",
-  "version": "1.0.0",
-  "minAppVersion": "1.4.0",
-  "description": "A growing set of small writing tools. First tool: add spaces between Chinese and English or numbers, skipping code, links, tags and math.",
-  "author": "luoluoVault",
-  "authorUrl": "https://github.com/luoluoVault",
-  "isDesktopOnly": false
+	"id": "more-tools",
+	"name": "More Tools",
+	"version": "1.1.0",
+	"minAppVersion": "1.4.0",
+	"description": "Small reading and writing tools: fold a note down to its key sentences (picked word for word by an AI), and add spaces between Chinese and English.",
+	"author": "luoluoVault",
+	"authorUrl": "https://github.com/luoluoVault",
+	"isDesktopOnly": false
 }
