@@ -1,14 +1,17 @@
 name: Release
 
+# A push to main whose manifest.json has a new version publishes that version.
+# Publishing a release or pushing a tag by hand still works too.
 on:
   push:
-    tags:
-      - "*"
+    branches: [main]
+    tags: ["*"]
   release:
     types: [published]
 
 concurrency:
-  group: release-${{ github.ref_name }}
+  group: release
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -18,18 +21,35 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-      - run: npm install
-      - run: npm test
-      - run: npm run build
-      - name: Attach files to the release (creating it if needed)
+      - name: Decide the version
+        id: v
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
-            gh release upload "${GITHUB_REF_NAME}" main.js manifest.json styles.css --clobber
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
           else
-            gh release create "${GITHUB_REF_NAME}" main.js manifest.json styles.css --title "${GITHUB_REF_NAME}" --generate-notes
+            version=$(node -p "require('./manifest.json').version")
+            if gh release view "$version" >/dev/null 2>&1; then
+              echo "Release $version already exists; nothing to publish."
+            else
+              echo "tag=$version" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+      - if: steps.v.outputs.tag != ''
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - if: steps.v.outputs.tag != ''
+        run: npm install && npm test && npm run build
+      - if: steps.v.outputs.tag != ''
+        name: Publish the release, or attach files to it
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.v.outputs.tag }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" main.js manifest.json styles.css --clobber
+          else
+            gh release create "$TAG" main.js manifest.json styles.css --title "$TAG" --target "$GITHUB_SHA" --generate-notes
           fi
