@@ -6,6 +6,10 @@ A growing set of small writing tools for [Obsidian](https://obsidian.md). Works 
 
 Obsidian has two views of a note, editing and reading, and the layout jumps when you switch. With this on (the default), every note opens in live preview, which already renders as you write, and the reading view is switched off: its button is hidden and a note that opens in reading view turns to live preview. Turn it off in Settings → More Tools to get Obsidian's original setup back.
 
+## Psyche 排版
+
+Notes take the typography of psyche.co articles: 19px text with 34px lines on desktop (18px / 32px on phones, about 19 Chinese characters a line), 24px between paragraphs, 16px between list items, serif headings in deep red with 48px above and 32px below, and a warm paper background in the light theme. Live preview and reading view are spaced the same. Chinese body text uses the system font (PingFang, Microsoft YaHei, Noto Sans CJK), headings use Songti / Noto Serif CJK. Turn it off in Settings → More Tools.
+
 ## 折叠阅读
 
 Fold a note right in the editor: read and edit in the same place. Tap the layers icon at the top of a note (or run 「折叠阅读：开 / 关」); a small bar appears above the note:

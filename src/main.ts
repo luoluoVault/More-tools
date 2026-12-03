@@ -16,6 +16,8 @@ interface Settings {
 	model: string;
 	/** Read and edit in one view (live preview); the reading view is switched off. */
 	singleView: boolean;
+	/** Psyche-style typography for notes. */
+	psyche: boolean;
 	savedViewConfig: { defaultViewMode: unknown; livePreview: unknown } | null;
 	lastLevel: Level;
 	/** Notes left folded, and at which level. */
@@ -29,6 +31,7 @@ const DEFAULTS: Settings = {
 	baseUrl: "https://api.deepseek.com",
 	model: "deepseek-chat",
 	singleView: true,
+	psyche: true,
 	savedViewConfig: null,
 	lastLevel: 2,
 	folded: {},
@@ -57,6 +60,8 @@ export default class MoreToolsPlugin extends Plugin {
 			},
 		);
 		this.app.workspace.onLayoutReady(() => this.singleView.setEnabled(this.settings.singleView));
+
+		document.body.toggleClass("mt-psyche", this.settings.psyche);
 
 		this.fold = createFold(this);
 		this.registerEditorExtension(this.fold.extension);
@@ -131,6 +136,7 @@ export default class MoreToolsPlugin extends Plugin {
 	}
 
 	onunload() {
+		document.body.removeClass("mt-psyche");
 		this.singleView.unload();
 		this.headerEls.forEach((el) => el.remove());
 	}
@@ -219,6 +225,17 @@ class MoreToolsSettingTab extends PluginSettingTab {
 				t.setValue(this.plugin.settings.singleView).onChange((v) => {
 					this.plugin.settings.singleView = v;
 					this.plugin.singleView.setEnabled(v);
+					this.plugin.saveSoon();
+				}),
+			);
+
+		new Setting(containerEl)
+			.setName("Psyche 排版")
+			.setDesc("字体、字号、行距和段距照 psyche.co 的文章页。")
+			.addToggle((t) =>
+				t.setValue(this.plugin.settings.psyche).onChange((v) => {
+					this.plugin.settings.psyche = v;
+					document.body.toggleClass("mt-psyche", v);
 					this.plugin.saveSoon();
 				}),
 			);
