@@ -925,3 +925,11 @@ body.mt-psyche.bounce-on .workspace-leaf-content[data-type="markdown"] .markdown
 body.mt-psyche.bounce-on .workspace-leaf-content[data-type="markdown"] .markdown-rendered blockquote > :last-child {
 	margin-block-end: 0 !important;
 }
+
+/* The editor runs under a floating top bar (newer phone layout): the level bar sits just below it, over the text. */
+.cm-editor.mt-float > .cm-panels-top {
+	position: absolute;
+	left: 0;
+	right: 0;
+	z-index: 2;
+}

@@ -256,11 +256,56 @@ export function createFold(host: FoldHost): Fold {
 			}
 		};
 		render();
+		// On phones the view's top bar can float over the editor (Obsidian's newer phone layout): the
+		// editor then starts at the very top of the screen, under the status bar and the bar's buttons.
+		// The level bar is then laid over the text just below the floating bar, and the text gets that
+		// much more room at the top, so nothing is hidden behind it at the start of the note.
+		let shownInset = -1;
+		let wrapEl: HTMLElement | null = null;
+		const fit = () => {
+			const wrap = dom.parentElement;
+			wrapEl = wrap;
+			const header = view.dom.closest(".workspace-leaf-content")?.querySelector<HTMLElement>(".view-header");
+			let inset = 0;
+			if (wrap && header && header.offsetParent) {
+				const hr = header.getBoundingClientRect();
+				const et = view.dom.getBoundingClientRect().top;
+				if (hr.height > 0 && hr.bottom > et + 1) inset = Math.round(hr.bottom - et);
+			}
+			const scroller = view.scrollDOM;
+			if (!inset) {
+				if (shownInset > 0) {
+					view.dom.removeClass("mt-float");
+					if (wrap) wrap.style.removeProperty("top");
+					scroller.style.removeProperty("padding-top");
+				}
+				shownInset = 0;
+				return;
+			}
+			if (inset !== shownInset) {
+				view.dom.addClass("mt-float");
+				wrap!.style.top = `${inset}px`;
+				shownInset = inset;
+			}
+			scroller.style.removeProperty("padding-top");
+			const pad = parseFloat(getComputedStyle(scroller).paddingTop) || 0;
+			const want = Math.round(pad + dom.offsetHeight);
+			scroller.style.setProperty("padding-top", `${want}px`, "important");
+		};
+		const ro = new ResizeObserver(() => fit());
+		ro.observe(dom);
 		return {
 			dom,
 			top: true,
-			update: render,
+			update: (u: ViewUpdate) => { render(); if (u.geometryChanged) fit(); },
+			destroy() {
+				ro.disconnect();
+				view.dom.removeClass("mt-float");
+				wrapEl?.style.removeProperty("top");
+				view.scrollDOM.style.removeProperty("padding-top");
+			},
 			mount() {
+				fit();
 				placeThumb(view.state.field(field).level, false);
 				// The bar slides down into place rather than appearing.
 				if (!reduceMotion())
