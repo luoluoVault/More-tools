@@ -196,8 +196,10 @@ body.bounce-on .workspace-drawer-inner > .workspace-drawer-header { order: -1; m
 .ios-swipe-btn.mod-pin  { background-color: #FF9F0A !important; }
 .ios-swipe-btn.mod-del  { background-color: #FF453A !important; }
 .ios-swipe-btn.mod-more { background-color: #636366 !important; }
-/* 文件夹展开/收起：Obsidian 自己那 0.1 秒的过渡关掉，由插件换成慢一点的；小三角跟着同样的节奏转 */
+/* 文件夹展开/收起：Obsidian 自己那 0.1 秒的过渡关掉，由插件让每一行滑过去；小三角跟着同样的节奏转 */
 body.bounce-on .nav-files-container .tree-item-children { transition: none !important; }
+/* 打开着的文件夹高度永远随内容：Obsidian 会把高度先定成「行还没画出来时」的高度，行晚一点画出来就被遮住；收起时不管，由插件定成 0 */
+body.bounce-on .nav-files-container .nav-folder:not(.is-collapsed) > .tree-item-children { height: auto !important; }
 body.bounce-on .nav-files-container .collapse-icon svg.svg-icon { transition: transform .46s linear(0, 0.0207, 0.0713, 0.1392, 0.2158, 0.2951, 0.3732, 0.4476, 0.5167, 0.5797, 0.6365, 0.6871, 0.7317, 0.7707, 0.8047, 0.8341, 0.8595, 0.8812, 0.8998, 0.9156, 0.9291, 0.9405, 0.9501, 0.9583, 0.9651, 0.9709, 0.9757, 0.9798, 0.9832, 0.9860, 0.9884, 0.9903, 0.9920, 0.9934, 0.9945, 0.9954, 0.9962, 0.9969, 0.9974, 0.9979, 1) !important; }
 @media (prefers-reduced-motion: reduce) { body.bounce-on .nav-files-container .tree-item-children { transition: none !important; } }
 /* 删除时只有红色那一块铺满整行，「更多」收起来 */
