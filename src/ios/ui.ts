@@ -228,26 +228,76 @@ export class IosUi extends Component {
       if (!s) return null;
       const v = visible(s);
       live.delete(folder);
-      s.anims.forEach((a) => a.cancel());
+      kill(s);
       if (s.ghost) s.ghost.remove();
       return v;
     };
+    const kill = (s) => { s.anims.forEach((a) => a.cancel()); if (s.mo) s.mo.disconnect(); if (s.unscroll) s.unscroll(); };
     // region 露出来的高度从 a 变到 b；它在排版里占的高度是 L（展开：已经是新的；收起：先占着旧的，跑完再变）
-    const play = (folder, region, a, b, L, dur, done) => {
+    const play = (folder, region, a, b, L, dur, done, shift = 0) => {
       const t0 = Date.now();
       motionUntil = Math.max(motionUntil, t0 + dur + 400);
       const opt = { duration: dur, easing: SMOOTH, fill: 'forwards' };
       const anims = [];
       anims.push(region.animate([{ clipPath: `inset(0px 0px ${L - a}px 0px)` }, { clipPath: `inset(0px 0px ${L - b}px 0px)` }], opt));
-      for (const el of below(region)) anims.push(el.animate([{ transform: `translateY(${a - L}px)` }, { transform: `translateY(${b - L}px)` }], opt));
-      // 圆角卡片的下沿也跟着走
-      const card = region.closest('.nav-files-container > div > .nav-folder');
-      if (card && card !== region) {
+      const slide = [{ transform: `translateY(${a - L}px)` }, { transform: `translateY(${b - L}px)` }];
+      const moved = new Set(below(region));
+      for (const el of moved) anims.push(el.animate(slide, opt));
+      // 圆角卡片的下沿也跟着走（最外面那张有底色、有圆角的卡片）
+      let card = null;
+      for (let n = region.parentElement; n && !n.classList.contains('nav-files-container'); n = n.parentElement) {
+        if (!n.classList.contains('nav-folder')) continue;
+        const cs = getComputedStyle(n);
+        if (cs.backgroundColor !== 'rgba(0, 0, 0, 0)' && cs.backgroundColor !== 'transparent' && parseFloat(cs.borderBottomLeftRadius) > 0) card = n;
+      }
+      if (card) {
         const r = getComputedStyle(card).borderBottomLeftRadius || '0px';
         anims.push(card.animate([{ clipPath: `inset(0px 0px ${L - a}px 0px round ${r})` }, { clipPath: `inset(0px 0px ${L - b}px 0px round ${r})` }], opt));
       }
-      const s = { anims, region, L, t0, dur, ghost: null };
-      anims[0].onfinish = () => { if (live.get(folder) !== s) return; live.delete(folder); anims.forEach((x) => x.cancel()); if (done) done(); };
+      const s = { anims, region, L, t0, dur, ghost: null, mo: null, settle: () => {}, finish: () => {} };
+      // 动画中途文件列表又在下面补画了行（收起后空出来的地方）：补出来的也跟大家一起走，进度对齐，不留在原地叠着
+      const box = region.closest('.nav-files-container');
+      // 列表变短、滚动位置会被浏览器往回拉（滚到靠底时收起）：
+      // 预先算好会拉回多少（shift），整页跟着收起同步慢慢落下这么多；中途真被拉回了，就先原地垫住，收完正好接上
+      const page = box && box.firstElementChild;
+      s.top = box ? box.scrollTop : 0;
+      s.acc = 0;
+      if (page && shift > 0.5) anims.push(page.animate([{ transform: 'none' }, { transform: `translateY(${shift}px)` }], opt));
+      s.settle = () => {
+        if (!page) return;
+        const t = box.scrollTop, d = t - s.top;
+        s.top = t;
+        if (Math.abs(d) < 0.5) return;
+        s.acc += d;
+        anims.push(page.animate([{ transform: `translateY(${d}px)` }, { transform: `translateY(${d}px)` }], { duration: 1e6, composite: 'add' }));
+      };
+      // 收完：预算和实际差多少，就从差的地方慢慢落到位
+      s.finish = () => {
+        if (!page) return;
+        const r = box.scrollTop - s.top + shift + s.acc;
+        if (Math.abs(r) >= 0.5) page.animate([{ transform: `translateY(${r}px)` }, { transform: 'none' }], { duration: 320, easing: SMOOTH, composite: 'add' });
+      };
+      if (box) {
+        const onScroll = () => { s.top = box.scrollTop; };   // 手指自己滚的不算
+        box.addEventListener('scroll', onScroll, { passive: true });
+        s.unscroll = () => box.removeEventListener('scroll', onScroll);
+        s.mo = new MutationObserver((rs) => {
+          for (const r of rs) for (const el of r.addedNodes) {
+            if (!(el instanceof Element) || region.contains(el) || el.contains(region)) continue;
+            if (!(region.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)) continue;
+            let n = el.parentElement, inside = false;
+            for (; n && n !== box; n = n.parentElement) if (moved.has(n)) { inside = true; break; }
+            if (inside || moved.has(el)) continue;
+            moved.add(el);
+            const an = el.animate(slide, opt);
+            if (anims[0].startTime !== null) an.startTime = anims[0].startTime; else an.currentTime = anims[0].currentTime;
+            anims.push(an);
+          }
+          s.settle();
+        });
+        s.mo.observe(box, { childList: true, subtree: true, attributes: true, attributeFilter: ['style'] });
+      }
+      anims[0].onfinish = () => { if (live.get(folder) !== s) return; live.delete(folder); kill(s); if (done) done(); s.finish(); };
       live.set(folder, s);
       return s;
     };
@@ -261,7 +311,7 @@ export class IosUi extends Component {
         const h = heightOf(kids);
         if (Math.abs(h - s.L) < 1) return;
         const v = visible(s), left = Math.max(s.dur - (Date.now() - s.t0), 200);
-        s.anims.forEach((x) => x.cancel());
+        kill(s);
         L = h;
         play(folder, kids, v, h, h, left);
       });
@@ -280,14 +330,10 @@ export class IosUi extends Component {
       ghost.style.height = from + 'px';
       kids.after(ghost);
       const hide = kids.animate([{ height: '0px', padding: '0px', margin: '0px', visibility: 'hidden' }, { height: '0px', padding: '0px', margin: '0px', visibility: 'hidden' }], { duration: DUR + 100 });
-      const s = play(folder, ghost, from, 0, from, DUR, () => ghost.remove());
+      const box = folder.closest('.nav-files-container');
+      const shift = box ? box.scrollTop - Math.max(0, box.scrollHeight - from - box.clientHeight) : 0;
+      const s = play(folder, ghost, from, 0, from, DUR, () => ghost.remove(), shift);
       s.anims.push(hide);
-      // 列表已经滚到靠底：收完它会变短，滚动位置会被往回拉。提前让整页跟着慢慢往下落同样多，收完时正好接上，不跳
-      const box = folder.closest('.nav-files-container'), page = folder.closest('.nav-files-container > div');
-      if (box && page) {
-        const c = box.scrollTop - Math.max(0, box.scrollHeight - from - box.clientHeight);
-        if (c > 0.5) s.anims.push(page.animate([{ transform: 'none' }, { transform: `translateY(${c}px)` }], { duration: DUR, easing: SMOOTH, fill: 'forwards' }));
-      }
       s.ghost = ghost;
     };
     // 点文件夹的那一刻（Obsidian 还没动）记下这一组露出来多高
