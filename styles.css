@@ -439,8 +439,24 @@ body.bounce-on .menu.mod-sheet.ios-popover {
   /* 苹果的弹簧模型（时长 0.45s、回弹 0.2），算成曲线直接用 */
   animation: ios-pop-shell 0.59s linear(0, 0.0193, 0.0686, 0.1377, 0.2184, 0.3046, 0.3917, 0.4762, 0.5559, 0.6291, 0.6951, 0.7536, 0.8045, 0.8481, 0.8850, 0.9156, 0.9406, 0.9608, 0.9767, 0.9889, 0.9981, 1.0048, 1.0095, 1.0124, 1.0141, 1.0149, 1.0148, 1.0143, 1.0134, 1.0122, 1.0110, 1.0097, 1.0084, 1.0072, 1.0060, 1.0050, 1.0041, 1.0032, 1.0025, 1.0020, 1) both, ios-pop-fadein .1s ease-out both, ios-pop-round .16s cubic-bezier(.4,0,.6,1) both !important;
 }
-/* 停稳后不再切换成磨砂（会顿一下、还会变灰），从头到尾保持同一个白 */
 body.bounce-on.theme-dark .menu.mod-sheet.ios-popover { background: #2c2c30 !important; box-shadow: 0 10px 36px rgba(0,0,0,.45), inset 0 0 0 .5px rgba(255,255,255,.1) !important; }
+/* 液态玻璃：展开的弹簧动画里保持实色（实时磨砂跟着变形太吃力），停稳后 0.3 秒慢慢化成透明玻璃。
+   底色偏亮、饱和度拉高，透出来的是后面的颜色而不是一片灰；边上一圈细高光，像玻璃的边。 */
+body.bounce-on .menu.mod-sheet.ios-popover {
+  transition: background-color .3s ease, backdrop-filter .3s ease, -webkit-backdrop-filter .3s ease, box-shadow .3s ease;
+}
+body.bounce-on .menu.mod-sheet.ios-popover.ios-pop-settled {
+  background: rgba(252,252,254,.62) !important;
+  backdrop-filter: blur(22px) saturate(190%) brightness(1.04) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(190%) brightness(1.04) !important;
+  box-shadow: 0 6px 22px rgba(0,0,0,.14), inset 0 0 0 .5px rgba(255,255,255,.7), inset 0 1px 0 rgba(255,255,255,.55) !important;
+}
+body.bounce-on.theme-dark .menu.mod-sheet.ios-popover.ios-pop-settled {
+  background: rgba(46,46,50,.58) !important;
+  backdrop-filter: blur(22px) saturate(170%) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(170%) !important;
+  box-shadow: 0 10px 36px rgba(0,0,0,.45), inset 0 0 0 .5px rgba(255,255,255,.14), inset 0 1px 0 rgba(255,255,255,.08) !important;
+}
 body.bounce-on .menu.mod-sheet.ios-popover > * { animation: ios-pop-content 0.44s linear(0, 0.0207, 0.0713, 0.1392, 0.2158, 0.2951, 0.3732, 0.4476, 0.5167, 0.5797, 0.6365, 0.6871, 0.7317, 0.7707, 0.8047, 0.8341, 0.8595, 0.8812, 0.8998, 0.9156, 0.9291, 0.9405, 0.9501, 0.9583, 0.9651, 0.9709, 0.9757, 0.9798, 0.9832, 0.9860, 0.9884, 0.9903, 0.9920, 0.9934, 0.9945, 0.9954, 0.9962, 0.9969, 0.9974, 0.9979, 1) both; transform-origin: 50% 0; }
 body.bounce-on .menu.mod-sheet.ios-popover .menu-grabber { display: none !important; }
 body.bounce-on .menu.mod-sheet.ios-popover .menu-scroll { max-height: calc(var(--pop-maxh) - 10px); overflow-y: auto; padding: 0 !important; }
