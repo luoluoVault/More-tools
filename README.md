@@ -6,6 +6,17 @@ A growing set of small writing tools for [Obsidian](https://obsidian.md). Works 
 
 Notes take the typography of psyche.co articles, measured from the site: on phones 17px serif text on 30px lines, headings 25px, title 40px; on desktop 19px on 34px lines, headings 32px, title 56px. 24px between paragraphs, 16px between list items, 48px above and 32px below headings, text #443D3D on #F4F1EA, headings in deep red. Chinese uses the system serif (Songti / Noto Serif CJK), as psyche.co does. Editing (live preview) and reading view lay the text out the same, so switching between them does not move it: runs of blank lines and blank lines at the top collapse as in reading view, and both views reserve scrollbar space alike. The core styles hold even under a theme or CSS snippet. Turn it off in Settings → More Tools.
 
+## 更好的页面
+
+Merged in from the bounce-scroll plugin, on by default (Settings → More Tools → 更好的页面):
+
+- On phones: iOS-style bounce at the edges of every scrolling list and note; swipe a file right to pin it to the top of its folder, left for 更多 / 删除; liquid-glass floating buttons and navigation bar; menus from the top and bottom buttons grow out of the button and shrink back into it; frosted bottom sheets; a line under the note title with the time it was changed, its length and its folder (tap the folder to move the note); folder cards with note counts, long folders showing the first 8 notes; the file list switcher and a settings button moved to the top and bottom of the sidebar; tap the header to scroll to the top; a thin scrollbar that shows only while scrolling; the navigation bar ignores taps on its blank space.
+- Everywhere: tables, checkboxes, quotes, callouts, code, tags, highlights and properties restyled; frosted menus and command palette on desktop; 「挑几段发给 AI」 (in the file menu and the command palette) picks sections by heading and copies them, and the editor menu copies the section the cursor is in.
+- Fonts: put .ttf / .otf / .woff files in `.obsidian/plugins/more-tools/fonts/` (fonts still in the old plugin's folder are used until then).
+- 「体检」 checks which parts of Obsidian's interface the effects rely on; it runs once by itself after Obsidian updates.
+
+With Psyche 排版 also on, Psyche decides the type and spacing, quotes become a grey card in both views, and editing and reading view still lay text out the same. Pins carry over from bounce-scroll, which More Tools turns off on first start since it now does the same work.
+
 ## 折叠阅读
 
 Fold a note right in the editor: read and edit in the same place. Tap the layers icon at the top of a note (or run 「折叠阅读：开 / 关」); a small bar appears above the note:

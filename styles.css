@@ -116,6 +116,505 @@
 	opacity: 0.4;
 }
 
+/* ========== 更好的页面 (Settings → More Tools): phone interface and note styling ==========
+   Everything here hangs off body.bounce-on. It comes before the Psyche section so that,
+   with both on, Psyche decides the type and spacing. */
+
+/* 关掉安卓自带的拉伸/发光效果，交给插件来弹 */
+body.bounce-on .cm-scroller,
+body.bounce-on .markdown-preview-view,
+body.bounce-on .nav-files-container,
+body.bounce-on .view-content { overscroll-behavior-y: none; }
+
+/* 左侧栏：「文件列表」切换 + 库名 + 文件数 挪到顶部，那排按钮留在底部 */
+body.bounce-on .workspace-drawer-inner > .workspace-drawer-header { order: -1; margin-bottom: var(--size-4-2); }
+
+/* 文件列表右滑操作（iOS 系统色，深色模式） */
+.ios-swipe-actions { position: absolute; top: 0; display: flex; z-index: 0; overflow: hidden; }
+.ios-swipe-actions.mod-lead { left: 0; }
+.ios-swipe-actions.mod-trail { right: 0; }
+.ios-swipe-btn { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; height: 100%; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; margin: 0; padding: 0;
+  display: flex !important; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  color: #fff !important; font-size: 12px; font-weight: 600; letter-spacing: .01em; -webkit-tap-highlight-color: transparent; transition: filter 80ms; }
+.ios-swipe-btn:active { filter: brightness(.82); }
+.ios-swipe-ic { display: flex; } .ios-swipe-ic svg { width: 20px; height: 20px; stroke-width: 2.2; color: #fff; }
+.ios-swipe-btn.mod-pin  { background-color: #FF9F0A !important; }
+.ios-swipe-btn.mod-del  { background-color: #FF453A !important; }
+.ios-swipe-btn.mod-more { background-color: #636366 !important; }
+.theme-light .ios-swipe-btn.mod-pin  { background-color: #FF9500 !important; }
+.theme-light .ios-swipe-btn.mod-del  { background-color: #FF3B30 !important; }
+.theme-light .ios-swipe-btn.mod-more { background-color: #8E8E93 !important; }
+.nav-file-title.ios-swiping { position: relative; z-index: 1; will-change: transform; }
+.ios-swipe-actions { will-change: width; }
+.ios-pin-box { display: flex; flex-direction: column; }
+.ios-pinned > .nav-file-title .nav-file-title-content::after { content: "  置顶"; font-size: .75em; color: var(--text-faint); }
+
+/* ---------- 液态玻璃（折射和边缘高光在 SVG 滤镜里，这里只管底色和浮起的影子） ---------- */
+body.bounce-on .ios-glass {
+  background-color: rgba(28,28,30,.48) !important;          /* 苹果"常规玻璃"：带底色，按钮才看得清 */
+  background-image: none !important;
+  border: 0 !important;
+  box-shadow: inset 0 0 0 .5px rgba(255,255,255,.10), 0 8px 30px rgba(0,0,0,.35) !important;
+}
+body.bounce-on.theme-light .ios-glass {
+  background-color: rgba(255,255,255,.55) !important;
+  box-shadow: inset 0 0 0 .5px rgba(0,0,0,.06), 0 8px 30px rgba(0,0,0,.12) !important;
+}
+
+body.bounce-on .ios-glass-clear { background-color: transparent !important; background-image: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; box-shadow: none !important; }
+
+/* ---------- 按下反馈（iOS：行变灰，按钮变淡并微缩） ---------- */
+body.bounce-on .nav-file-title, body.bounce-on .nav-folder-title { transition: background-color 250ms ease; }
+body.bounce-on .nav-file-title:active, body.bounce-on .nav-folder-title:active { background-color: var(--background-modifier-hover); transition: none; }
+body.bounce-on .clickable-icon, body.bounce-on .ios-glass button, body.bounce-on .mobile-navbar-action, body.bounce-on .view-action {
+  transition: opacity 220ms ease, transform 220ms cubic-bezier(.2,.9,.3,1.3);
+}
+body.bounce-on .clickable-icon:active, body.bounce-on .ios-glass button:active, body.bounce-on .mobile-navbar-action:active, body.bounce-on .view-action:active {
+  opacity: .45; transform: scale(.92); transition: opacity 60ms ease, transform 60ms ease;
+}
+@media (prefers-reduced-motion: reduce) { body.bounce-on .clickable-icon, body.bounce-on .view-action { transition: none; } }
+
+/* 设置按钮挪到底部那排后，藏掉右上角原来的 */
+body.bounce-on .workspace-drawer-header :is(.clickable-icon, button, div):has(> svg.lucide-settings) { display: none; }
+
+/* 「文件列表」切换挪到顶部右侧：底部原件整块藏掉，顶部放替身 */
+body.bounce-on .ios-switcher-hidden { position: absolute !important; left: 0; bottom: 0; width: 1px !important; height: 1px !important; overflow: hidden !important; opacity: 0 !important; pointer-events: none !important; margin: 0 !important; padding: 0 !important; }
+body.bounce-on .workspace-drawer-header > .ios-switcher-proxy { flex: none; align-self: center; margin-left: auto; display: flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 999px; background: var(--background-modifier-hover); font-size: var(--font-ui-small); cursor: pointer; max-width: 48%; }
+body.bounce-on .ios-switcher-proxy * { pointer-events: none; }
+body.bounce-on .ios-switcher-proxy svg { width: 16px; height: 16px; }
+body.bounce-on .ios-switcher-proxy:active { opacity: .5; transform: scale(.95); }
+
+/* 标题下面的信息行：时间 | 字数 | 文件夹 ⌄ */
+.ios-note-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 2px 0 18px; font-size: var(--font-ui-small); color: var(--text-muted); font-variant-numeric: tabular-nums; user-select: none; -webkit-user-select: none; line-height: 1.4; }
+.ios-meta-sep { color: var(--text-faint); opacity: .6; }
+.ios-meta-folder { display: inline-flex; align-items: center; gap: 2px; cursor: pointer; }
+.ios-meta-folder:active { opacity: .5; }
+.ios-meta-chev { display: inline-flex; } .ios-meta-chev svg { width: 14px; height: 14px; }
+
+/* 底部菜单 / 面板：整块磨砂玻璃 */
+body.bounce-on .ios-sheet-glass {
+  -webkit-backdrop-filter: blur(30px) saturate(180%);
+  backdrop-filter: blur(30px) saturate(180%);
+  box-shadow: inset 0 0 0 .5px rgba(255,255,255,.25), 0 -8px 40px rgba(0,0,0,.18) !important;
+}
+
+/* 键盘弹出时，Obsidian 会插一个 52 高的「工具栏占位块」把正文往上顶，工具栏后面就只剩白底。
+   去掉占位块，让正文一直延伸到工具栏后面；末尾多留一段空，最后几行也能滚到工具栏上方 */
+body.bounce-on .mobile-toolbar-spacer { display: none !important; }
+body.bounce-on.is-mobile .cm-scroller { padding-bottom: 90px !important; }
+
+/* 底部菜单：直接按类名兜底，菜单项的白底变半透明 */
+body.bounce-on .menu.mod-sheet { background-color: rgba(240,240,245,.32) !important; backdrop-filter: blur(24px) saturate(190%) !important; -webkit-backdrop-filter: blur(24px) saturate(190%) !important; }
+body.bounce-on.theme-dark .menu.mod-sheet { background-color: rgba(28,28,30,.35) !important; }
+body.bounce-on .menu.mod-sheet .menu-item { background-color: rgba(255,255,255,.38) !important; }
+body.bounce-on.theme-dark .menu.mod-sheet .menu-item { background-color: rgba(58,58,60,.35) !important; }
+body.bounce-on .menu.mod-sheet .menu-item:active { background-color: rgba(255,255,255,.85) !important; }
+body.bounce-on.theme-dark .menu.mod-sheet .menu-item:active { background-color: rgba(80,80,84,.7) !important; }
+
+/* ---------- 表格：iOS 分组卡片样式 ---------- */
+body.bounce-on .markdown-rendered table,
+body.bounce-on .cm-table-widget table {
+  border-collapse: separate !important; border-spacing: 0 !important;
+  border: none !important; border-radius: 14px; overflow: hidden;
+  background: rgba(120,120,128,.07); margin: 6px 0;
+  font-variant-numeric: tabular-nums;
+}
+body.bounce-on.theme-dark .markdown-rendered table,
+body.bounce-on.theme-dark .cm-table-widget table { background: rgba(120,120,128,.16); }
+body.bounce-on .markdown-rendered :is(th, td),
+body.bounce-on .cm-table-widget :is(th, td) {
+  border: none !important; border-bottom: .5px solid rgba(60,60,67,.18) !important;
+  padding: 10px 14px !important; text-align: center; background: transparent !important;
+}
+body.bounce-on.theme-dark .markdown-rendered :is(th, td),
+body.bounce-on.theme-dark .cm-table-widget :is(th, td) { border-bottom-color: rgba(84,84,88,.6) !important; }
+/* 表头：灰一点、字小一点 */
+body.bounce-on .markdown-rendered th,
+body.bounce-on .cm-table-widget th {
+  background: rgba(120,120,128,.10) !important; font-weight: 600;
+  font-size: .9em; color: var(--text-muted);
+}
+/* 第一列当行名：左对齐、加粗 */
+body.bounce-on .markdown-rendered :is(th, td):first-child,
+body.bounce-on .cm-table-widget :is(th, td):first-child { text-align: left; font-weight: 600; }
+/* 竖线换成很淡的分隔 */
+body.bounce-on .markdown-rendered :is(th, td) + :is(th, td),
+body.bounce-on .cm-table-widget :is(th, td) + :is(th, td) { box-shadow: inset .5px 0 0 rgba(60,60,67,.10); }
+/* 最后一行不要底线 */
+body.bounce-on .markdown-rendered tr:last-child > :is(th, td),
+body.bounce-on .cm-table-widget tr:last-child > :is(th, td) { border-bottom: none !important; }
+/* 表格：铺满宽度、格子宽松一点 */
+body.bounce-on .markdown-rendered table,
+body.bounce-on .cm-table-widget table { width: 100% !important; margin: 14px 0 !important; line-height: 1.5; }
+body.bounce-on .cm-table-widget .table-wrapper { display: block; width: 100%; }
+body.bounce-on .markdown-rendered :is(th, td),
+body.bounce-on .cm-table-widget :is(th, td) { padding: 14px 12px !important; }
+/* 格子太窄时不要把「高长调」拆成两行：左右留白收小，中文词不在中间断开；真放不下就整张表左右滑 */
+body.bounce-on .markdown-rendered :is(th, td),
+body.bounce-on .cm-table-widget :is(th, td) { padding: 12px 6px !important; word-break: keep-all; overflow-wrap: break-word; }
+body.bounce-on .markdown-rendered :is(th, td):first-child,
+body.bounce-on .cm-table-widget :is(th, td):first-child { padding-left: 14px !important; }
+body.bounce-on .markdown-rendered .table-wrapper { overflow-x: auto; }
+
+/* =================== 正文 iOS 化（备忘录风格） =================== */
+body.bounce-on {
+  --ios-blue: #007AFF; --ios-yellow: #F5B400;
+  --ios-card: rgba(120,120,128,.08); --ios-sep: rgba(60,60,67,.18);
+  --link-color: var(--ios-blue); --link-color-hover: var(--ios-blue);
+  --link-external-color: var(--ios-blue); --link-external-color-hover: var(--ios-blue);
+  --link-decoration: none; --link-external-decoration: none;
+  --list-marker-color: rgba(60,60,67,.35);
+  --line-height-normal: 1.7; --p-spacing: 1.1em;
+  --h1-weight: 700; --h2-weight: 700; --h3-weight: 650; --h4-weight: 600;
+}
+body.bounce-on.theme-dark {
+  --ios-blue: #0A84FF; --ios-yellow: #FFC20A;
+  --ios-card: rgba(120,120,128,.18); --ios-sep: rgba(84,84,88,.6);
+  --list-marker-color: rgba(235,235,245,.3);
+}
+
+/* 1. 复选框：圆圈，勾上变实心黄底白勾，文字变灰（不划线） */
+body.bounce-on input[type=checkbox].task-list-item-checkbox {
+  -webkit-appearance: none; appearance: none; width: 21px; height: 21px; border-radius: 50%;
+  border: 1.5px solid rgba(60,60,67,.3); background: transparent; vertical-align: -4px; margin-inline-end: 8px;
+  transition: background-color .2s, border-color .2s, transform .15s; cursor: pointer;
+}
+body.bounce-on.theme-dark input[type=checkbox].task-list-item-checkbox { border-color: rgba(235,235,245,.3); }
+body.bounce-on input[type=checkbox].task-list-item-checkbox:checked {
+  background: var(--ios-yellow) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 12.5l4 4 8-9' fill='none' stroke='white' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/15px no-repeat;
+  border-color: var(--ios-yellow);
+}
+body.bounce-on input[type=checkbox].task-list-item-checkbox:checked::after { display: none; }
+body.bounce-on input[type=checkbox].task-list-item-checkbox:active { transform: scale(.88); }
+/* 勾上：文字变灰 + 划线（用 Obsidian 自己的开关，编辑和阅读模式都生效） */
+body.bounce-on { --checklist-done-decoration: line-through; --checklist-done-color: var(--text-faint); }
+body.bounce-on .markdown-rendered li.is-checked { color: var(--text-faint); text-decoration: line-through; text-decoration-color: rgba(120,120,128,.6); }
+body.bounce-on .markdown-source-view .HyperMD-task-line:is([data-task="x"], [data-task="X"]) { color: var(--text-faint); }
+body.bounce-on .markdown-source-view .HyperMD-task-line:is([data-task="x"], [data-task="X"]) :is(.cm-list-1, .cm-list-2, .cm-list-3, .cm-hmd-list-indent) ~ span:not(.cm-formatting),
+body.bounce-on .markdown-source-view .HyperMD-task-line:is([data-task="x"], [data-task="X"]) > span:not(.cm-formatting):not(.task-list-label) { text-decoration: line-through; text-decoration-color: rgba(120,120,128,.6); color: var(--text-faint); }
+/* 待办行不要前面的小圆点（iOS 备忘录没有） */
+body.bounce-on .markdown-source-view .HyperMD-task-line .list-bullet::after { display: none; }
+
+/* 2. 引用块和提示框：圆角浅灰卡片 */
+body.bounce-on .markdown-rendered blockquote {
+  border: none !important; background: var(--ios-card); border-radius: 14px;
+  padding: 12px 16px !important; margin: 14px 0; color: var(--text-muted);
+}
+body.bounce-on .markdown-source-view.mod-cm6 .HyperMD-quote { background: var(--ios-card); }
+body.bounce-on .callout { border: none !important; border-radius: 14px; padding: 12px 16px; }
+
+/* 3. 代码块：圆角卡片 + 等宽字体 */
+body.bounce-on .markdown-rendered pre {
+  background: var(--ios-card) !important; border: none !important; border-radius: 14px; padding: 14px 16px !important;
+}
+body.bounce-on .markdown-source-view.mod-cm6 .HyperMD-codeblock { background: var(--ios-card) !important; }
+body.bounce-on .markdown-source-view.mod-cm6 .HyperMD-codeblock-begin { border-radius: 14px 14px 0 0; }
+body.bounce-on .markdown-source-view.mod-cm6 .HyperMD-codeblock-end { border-radius: 0 0 14px 14px; }
+body.bounce-on :is(.markdown-rendered, .markdown-source-view) code,
+body.bounce-on .markdown-source-view .cm-inline-code {
+  font-family: ui-monospace, "SF Mono", "JetBrains Mono", "Roboto Mono", monospace; font-size: .88em;
+}
+body.bounce-on .markdown-rendered :not(pre) > code,
+body.bounce-on .markdown-source-view .cm-inline-code:not(.cm-formatting) {
+  background: var(--ios-card) !important; border-radius: 6px; padding: .12em .38em; color: var(--text-normal);
+}
+
+/* 4. 标题：粗、字距收紧 */
+body.bounce-on .markdown-rendered :is(h1, h2, h3, h4, h5, h6),
+body.bounce-on .markdown-source-view .cm-header,
+body.bounce-on .inline-title { letter-spacing: -0.02em; }
+body.bounce-on .markdown-rendered :is(h1, h2, h3) { margin-top: 1.4em; margin-bottom: .5em; }
+body.bounce-on .inline-title { font-weight: 800; letter-spacing: -0.03em; }
+
+/* 5. 高亮：荧光笔扫过 */
+body.bounce-on .markdown-rendered mark,
+body.bounce-on .markdown-source-view .cm-highlight {
+  background: linear-gradient(transparent 52%, rgba(255,204,0,.5) 52%, rgba(255,204,0,.5) 92%, transparent 92%) !important;
+  color: inherit !important; padding: 0 1px; border-radius: 0;
+}
+body.bounce-on.theme-dark .markdown-rendered mark,
+body.bounce-on.theme-dark .markdown-source-view .cm-highlight {
+  background: linear-gradient(transparent 52%, rgba(255,214,10,.38) 52%, rgba(255,214,10,.38) 92%, transparent 92%) !important;
+}
+
+/* 6. 分割线、链接、列表 */
+body.bounce-on .markdown-rendered hr,
+body.bounce-on .markdown-source-view .hr hr { border: none !important; border-top: .5px solid var(--ios-sep) !important; margin: 2em 0; }
+body.bounce-on .markdown-rendered a,
+body.bounce-on .markdown-source-view :is(.cm-hmd-internal-link, .cm-link, .cm-url) { text-decoration: none !important; }
+body.bounce-on .markdown-rendered li.task-list-item { list-style: none; }
+body.bounce-on .markdown-rendered blockquote > :first-child { margin-top: 0; }
+body.bounce-on .markdown-rendered blockquote > :last-child { margin-bottom: 0; }
+/* 编辑模式：直接给整行划线变灰（不再挑里面的 span） */
+body.bounce-on .markdown-source-view.mod-cm6 .HyperMD-task-line[data-task]:not([data-task=" "]) {
+  text-decoration: none !important; text-decoration-color: rgba(120,120,128,.6) !important;
+  color: var(--text-faint) !important;
+}
+body.bounce-on .markdown-source-view.mod-cm6 .HyperMD-task-line[data-task]:not([data-task=" "]) * { color: inherit !important; }
+
+/* 编辑模式：这台手机上打勾行没有 data-task，改成看行里的框有没有勾上 */
+body.bounce-on .markdown-source-view .HyperMD-task-line:has(input.task-list-item-checkbox:checked) {
+  text-decoration: none !important; text-decoration-color: rgba(120,120,128,.6) !important;
+  color: var(--text-faint) !important;
+}
+body.bounce-on .markdown-source-view .HyperMD-task-line:has(input.task-list-item-checkbox:checked) .cm-list-1:not(.cm-formatting),
+body.bounce-on .markdown-source-view .HyperMD-task-line:has(input.task-list-item-checkbox:checked) span:not(.cm-formatting-list):not(.list-bullet) {
+  color: var(--text-faint) !important; text-decoration: line-through !important; text-decoration-color: rgba(120,120,128,.6) !important;
+}
+
+/* ---------- 细滚动条：平时隐藏，滚动时出现 ---------- */
+body.bounce-on.is-mobile ::-webkit-scrollbar { width: 3px !important; height: 3px !important; background: transparent !important; }
+body.bounce-on.is-mobile ::-webkit-scrollbar-track { background: transparent !important; }
+body.bounce-on.is-mobile ::-webkit-scrollbar-thumb { background: transparent !important; border-radius: 3px !important; border: none !important; min-height: 40px; }
+body.bounce-on .ios-scrolling::-webkit-scrollbar-thumb { background: rgba(0,0,0,.32) !important; }
+body.bounce-on.theme-dark .ios-scrolling::-webkit-scrollbar-thumb { background: rgba(255,255,255,.35) !important; }
+
+/* ---------- 编辑模式的引用块：一行行拼成一张圆角卡片 ---------- */
+body.bounce-on { --blockquote-border-thickness: 0px; }
+body.bounce-on .markdown-source-view.mod-cm6 .HyperMD-quote::before { display: none !important; border: none !important; }
+body.bounce-on .markdown-source-view.mod-cm6 .cm-line.HyperMD-quote {
+  background: var(--ios-card) !important; padding-right: 16px !important;
+  border: none !important; color: var(--text-muted);
+}
+/* 第一行：上面两个圆角 */
+body.bounce-on .markdown-source-view.mod-cm6 .cm-line.HyperMD-quote:first-child,
+body.bounce-on .markdown-source-view.mod-cm6 :not(.HyperMD-quote) + .cm-line.HyperMD-quote { border-top-left-radius: 14px; border-top-right-radius: 14px; padding-top: 12px !important; }
+/* 最后一行：下面两个圆角 */
+body.bounce-on .markdown-source-view.mod-cm6 .cm-line.HyperMD-quote:not(:has(+ .HyperMD-quote)) { border-bottom-left-radius: 14px; border-bottom-right-radius: 14px; padding-bottom: 12px !important; }
+
+/* ---------- 电脑：右键菜单、命令面板、弹窗用毛玻璃 ---------- */
+body.bounce-desktop .menu,
+body.bounce-desktop .suggestion-container,
+body.bounce-desktop .prompt {
+  background: rgba(246,246,248,.72) !important;
+  backdrop-filter: blur(28px) saturate(180%); -webkit-backdrop-filter: blur(28px) saturate(180%);
+  border: .5px solid rgba(0,0,0,.12) !important; border-radius: 12px !important;
+  box-shadow: 0 10px 40px rgba(0,0,0,.18) !important;
+}
+body.bounce-desktop.theme-dark .menu,
+body.bounce-desktop.theme-dark .suggestion-container,
+body.bounce-desktop.theme-dark .prompt {
+  background: rgba(40,40,44,.68) !important; border-color: rgba(255,255,255,.1) !important;
+}
+body.bounce-desktop .menu-item { border-radius: 6px; }
+body.bounce-desktop .modal:not(.mod-sidebar-layout) { border-radius: 14px !important; }
+
+/* ---------- 侧栏：最外层每个文件夹一张圆角卡片（iPhone 设置页那种分组） ---------- */
+body.bounce-on.is-mobile .nav-files-container > div > .tree-item.nav-folder {
+  background: var(--ios-card); border-radius: 14px; margin: 0 4px 12px; padding: 2px 0; overflow: hidden;
+}
+/* 卡片里每一行下面一条细分隔线（左边缩进，最后一行不画） */
+body.bounce-on.is-mobile .nav-files-container > div > .nav-folder .tree-item-self { position: relative; border-radius: 0; }
+body.bounce-on.is-mobile .nav-files-container > div > .nav-folder .tree-item-self::after {
+  content: ''; position: absolute; left: 16px; right: 0; bottom: 0; height: .5px; background: var(--ios-sep); pointer-events: none;
+}
+body.bounce-on.is-mobile .nav-files-container > div > .nav-folder:not(.is-collapsed) > .tree-item-self::after { left: 0; }
+body.bounce-on.is-mobile .nav-files-container > div > .nav-folder.is-collapsed > .tree-item-self::after,
+body.bounce-on.is-mobile .nav-files-container > div > .nav-folder > .tree-item-children > .tree-item:last-child > .tree-item-self::after,
+body.bounce-on.is-mobile .nav-files-container > div > .nav-folder > .tree-item-children > .nav-folder.is-collapsed:last-child > .tree-item-self::after { display: none; }
+/* 文件夹名加粗一点，右边是篇数 */
+body.bounce-on.is-mobile .nav-files-container > div > .nav-folder > .nav-folder-title { font-weight: 600; }
+body.bounce-on .nav-folder-title { display: flex; align-items: center; }
+body.bounce-on .ios-folder-count { margin-left: auto; padding-left: 8px; font-weight: 400; font-size: .92em; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+/* 卡片里不要原来的竖向缩进线 */
+body.bounce-on.is-mobile .nav-files-container > div > .nav-folder .tree-item-children { border-inline-start: none !important; }
+
+body.bounce-on .nav-files-container .ios-fold-hide { display: none !important; }
+body.bounce-on .ios-show-all-row {
+  padding: 12px 16px 12px 34px; color: var(--ios-blue); font-size: .95em; cursor: pointer;
+}
+body.bounce-on .ios-show-all-row::after { content: ' ›'; }
+body.bounce-on .ios-show-all-row:active { background: rgba(120,120,128,.12); }
+
+/* ---------- 顶部按钮的菜单：从按钮长出来的玻璃浮窗 ---------- */
+body.bounce-on .menu.mod-sheet.ios-popover {
+  position: fixed !important; top: var(--pop-top) !important; right: var(--pop-right) !important;
+  left: auto !important; bottom: auto !important; width: var(--pop-w) !important; height: auto !important;
+  max-height: var(--pop-maxh) !important; border-radius: 22px; padding: 5px 0 !important;
+  transform-origin: var(--pop-origin) !important;
+  background: #fafafc !important; opacity: 1;
+  backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
+  box-shadow: 0 6px 22px rgba(0,0,0,.14), inset 0 0 0 .5px rgba(0,0,0,.06) !important;
+  overflow: hidden !important; contain: layout paint; will-change: transform, opacity; backface-visibility: hidden;
+  /* 苹果的弹簧模型（时长 0.45s、回弹 0.2），算成曲线直接用 */
+  animation: ios-pop-shell 0.59s linear(0, 0.0193, 0.0686, 0.1377, 0.2184, 0.3046, 0.3917, 0.4762, 0.5559, 0.6291, 0.6951, 0.7536, 0.8045, 0.8481, 0.8850, 0.9156, 0.9406, 0.9608, 0.9767, 0.9889, 0.9981, 1.0048, 1.0095, 1.0124, 1.0141, 1.0149, 1.0148, 1.0143, 1.0134, 1.0122, 1.0110, 1.0097, 1.0084, 1.0072, 1.0060, 1.0050, 1.0041, 1.0032, 1.0025, 1.0020, 1) both, ios-pop-fadein .1s ease-out both, ios-pop-round .16s cubic-bezier(.4,0,.6,1) both !important;
+}
+/* 停稳后不再切换成磨砂（会顿一下、还会变灰），从头到尾保持同一个白 */
+body.bounce-on.theme-dark .menu.mod-sheet.ios-popover { background: #2c2c30 !important; box-shadow: 0 10px 36px rgba(0,0,0,.45), inset 0 0 0 .5px rgba(255,255,255,.1) !important; }
+body.bounce-on .menu.mod-sheet.ios-popover > * { animation: ios-pop-content 0.44s linear(0, 0.0207, 0.0713, 0.1392, 0.2158, 0.2951, 0.3732, 0.4476, 0.5167, 0.5797, 0.6365, 0.6871, 0.7317, 0.7707, 0.8047, 0.8341, 0.8595, 0.8812, 0.8998, 0.9156, 0.9291, 0.9405, 0.9501, 0.9583, 0.9651, 0.9709, 0.9757, 0.9798, 0.9832, 0.9860, 0.9884, 0.9903, 0.9920, 0.9934, 0.9945, 0.9954, 0.9962, 0.9969, 0.9974, 0.9979, 1) both; transform-origin: 50% 0; }
+body.bounce-on .menu.mod-sheet.ios-popover .menu-grabber { display: none !important; }
+body.bounce-on .menu.mod-sheet.ios-popover .menu-scroll { max-height: calc(var(--pop-maxh) - 10px); overflow-y: auto; padding: 0 !important; }
+body.bounce-on .menu.mod-sheet.ios-popover .menu-group { background: transparent !important; border-radius: 0 !important; margin: 0 !important; padding: 0 !important; box-shadow: none !important; }
+body.bounce-on .menu.mod-sheet.ios-popover .menu-group + .menu-group,
+body.bounce-on .menu.mod-sheet.ios-popover .menu-separator { border-top: .5px solid var(--ios-sep) !important; margin: 3px 0 !important; }
+body.bounce-on .menu.mod-sheet.ios-popover .menu-item {
+  background: transparent !important; border-radius: 10px !important; margin: 0 5px !important;
+  padding: 7px 11px !important; min-height: 0 !important; font-size: 15px !important; line-height: 1.3 !important; border: none !important; gap: 10px;
+}
+body.bounce-on .menu.mod-sheet.ios-popover .menu-item-icon svg { width: 17px !important; height: 17px !important; }
+body.bounce-on .menu.mod-sheet.ios-popover .menu-item:active { background: rgba(120,120,128,.18) !important; }
+/* 外壳：只用 transform 和透明度（手机上最流畅的两种），鼓成椭圆再撑开、轻轻回弹 */
+@keyframes ios-pop-shell {
+  from { transform: translate(var(--dx), var(--dy)) scale(.12, .09); }
+  to   { transform: none; }
+}
+@keyframes ios-pop-round {
+  0%   { border-radius: 50%; }
+  100% { border-radius: 22px; }
+}
+@keyframes ios-pop-fadein { from { opacity: 0; } to { opacity: 1; } }
+/* 内容：淡入（不再用实时模糊，太卡） */
+@keyframes ios-pop-content {
+  from { opacity: 0; transform: scale(1.06, .86); }
+  to   { opacity: 1; transform: none; }
+}
+
+/* 浮窗不跟着底部菜单的「平移」走 */
+body.bounce-on .menu.mod-sheet.ios-popover { translate: none !important; }
+/* 关闭：缩回按钮里 */
+body.bounce-on .menu.mod-sheet.ios-popover.ios-pop-closing { pointer-events: none !important; }
+body.bounce-on .menu.mod-sheet.ios-popover.ios-pop-closing.is-dissolve { animation: ios-pop-close .15s cubic-bezier(.2,.6,.4,1) forwards !important; }
+body.bounce-on .menu.mod-sheet.ios-popover.ios-pop-closing.is-to-button { animation: ios-pop-back 0.39s linear(0, 0.0213, 0.0730, 0.1422, 0.2201, 0.3005, 0.3794, 0.4543, 0.5237, 0.5869, 0.6436, 0.6939, 0.7382, 0.7769, 0.8104, 0.8394, 0.8643, 0.8856, 0.9037, 0.9192, 0.9322, 0.9433, 0.9526, 0.9604, 0.9670, 0.9725, 0.9771, 0.9810, 0.9842, 0.9869, 0.9892, 0.9910, 0.9926, 0.9938, 0.9949, 0.9958, 0.9965, 0.9971, 0.9976, 0.9981, 1) forwards !important; }
+/* 缩回去时里面的字先淡掉 */
+body.bounce-on .menu.mod-sheet.ios-popover.is-to-button > * { animation: ios-pop-fadeout .1s ease-out forwards !important; }
+@keyframes ios-pop-close {
+  0%   { transform: translateY(0) scale(1); opacity: 1; }
+  100% { transform: translateY(8px) scale(1.05); opacity: 0; }
+}
+@keyframes ios-pop-back {
+  from { transform: none; border-radius: 22px; opacity: 1; }
+  to   { transform: translate(var(--dx), var(--dy)) scale(.12, .09); border-radius: 50%; opacity: 0; }
+}
+@keyframes ios-pop-fadeout { to { opacity: 0; } }
+
+/* 按钮变成菜单时，原位置空出来；菜单收起后按钮轻轻回来 */
+body.bounce-on .ios-btn-lifted { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; opacity: 0 !important; transform: scale(.22, .8) !important; transform-origin: var(--lift-origin, 85% 50%) !important; transition: opacity .16s ease, transform .18s cubic-bezier(.5,0,.75,0) !important; pointer-events: none; }
+
+/* 回弹过渡只给「刚从菜单里回来」的那一颗/那一条用，平时不碰（否则侧栏滑动时导航栏会跟着弹一下） */
+body.bounce-on .ios-btn-returning { transform-origin: var(--lift-origin, 85% 50%); transition: opacity .22s ease .08s, transform .42s cubic-bezier(.2,.9,.3,1.2) .05s !important; }
+
+/* 从底部按钮长出来的菜单：贴底，不贴顶 */
+body.bounce-on .menu.mod-sheet.ios-popover.ios-pop-up { top: auto !important; bottom: var(--pop-bottom) !important; }
+
+/* 浮窗菜单打开时，不要把整个页面压灰（iOS 的菜单不会让背景变暗）；遮罩还在，点外面照样能关 */
+/* 关闭时也保持透明——之前关闭那一刻遮罩会露出来，屏幕闪一下灰 */
+body.bounce-on:has(.ios-popover) .suggestion-bg,
+body.bounce-on:has(.ios-popover) .menu-backdrop { background: transparent !important; opacity: 0 !important; transition: none !important; animation: none !important; }
+
+/* ---------- 提示消息（如「已删除」）：iOS 顶部横幅的样子，从上面弹下来 ---------- */
+body.bounce-on.is-mobile .notice-container { align-items: center !important; left: 0 !important; right: 0 !important; padding: 0 14px !important; gap: 8px; }
+body.bounce-on.is-mobile .notice {
+  background: rgba(250,250,252,.82) !important; color: var(--text-normal) !important;
+  backdrop-filter: blur(24px) saturate(180%) !important; -webkit-backdrop-filter: blur(24px) saturate(180%) !important;
+  border: none !important; border-radius: 22px !important; padding: 12px 20px !important;
+  box-shadow: 0 8px 30px rgba(0,0,0,.12), inset 0 0 0 .5px rgba(255,255,255,.7) !important;
+  font-size: 15px !important; font-weight: 500; line-height: 1.35; max-width: min(92vw, 420px); width: fit-content !important;
+  text-align: left; margin: 0 auto !important;
+  animation: ios-banner-in .62s linear(0, 0.0258, 0.0898, 0.1763, 0.2739, 0.3743, 0.4718, 0.5626, 0.6447, 0.7159, 0.7781, 0.8306, 0.8741, 0.9093, 0.9374, 0.9592, 0.9759, 0.9883, 0.9970, 1.0032, 1.0072, 1.0095, 1.0106, 1.0109, 1.0105, 1.0098, 1.0088, 1.0078, 1.0067, 1.0056, 1.0046, 1.0038, 1.0030, 1.0023, 1.0018, 1.0013, 1) both;
+}
+body.bounce-on.is-mobile.theme-dark .notice { background: rgba(44,44,48,.78) !important; box-shadow: 0 8px 30px rgba(0,0,0,.4), inset 0 0 0 .5px rgba(255,255,255,.1) !important; }
+@keyframes ios-banner-in {
+  from { transform: translateY(-140%) scale(.92); opacity: 0; }
+  to   { transform: none; opacity: 1; }
+}
+
+/* =================== 正文美化 第二轮（三个系统通用） =================== */
+/* 光标、选中文字：iOS 蓝 */
+body.bounce-on { caret-color: var(--ios-blue); --text-selection: rgba(0,122,255,.18); --caret-color: var(--ios-blue); }
+body.bounce-on.theme-dark { --text-selection: rgba(10,132,255,.32); }
+body.bounce-on ::selection { background: var(--text-selection); }
+
+/* 加粗不要太黑太粗 */
+body.bounce-on { --bold-weight: 650; }
+
+/* 标题：层级更分明，上面留得多、下面留得少，标题和它下面的内容更像一组 */
+body.bounce-on { --h1-size: 1.6em; --h2-size: 1.35em; --h3-size: 1.15em; --h4-size: 1.02em; --h4-weight: 650; }
+body.bounce-on .markdown-rendered h1 { margin: 1.5em 0 .5em; }
+body.bounce-on .markdown-rendered h2 { margin: 1.4em 0 .45em; }
+body.bounce-on .markdown-rendered h3 { margin: 1.2em 0 .4em; }
+body.bounce-on .markdown-rendered h4 { margin: 1em 0 .3em; color: var(--text-muted); }
+
+/* 列表：小灰点、编号灰色等宽，嵌套的竖线更淡 */
+body.bounce-on .markdown-rendered ol > li::marker { color: var(--text-faint); font-variant-numeric: tabular-nums; font-weight: 500; }
+body.bounce-on:not(.mt-psyche) .markdown-rendered li { margin: .18em 0; }
+body.bounce-on { --indentation-guide-color: rgba(120,120,128,.14); --indentation-guide-color-active: rgba(120,120,128,.24); }
+
+/* 标签：浅色小胶囊 */
+body.bounce-on .markdown-rendered a.tag,
+body.bounce-on .markdown-source-view .cm-hashtag {
+  background: rgba(0,122,255,.10) !important; color: var(--ios-blue) !important; border: none !important;
+  border-radius: 999px !important; padding: .1em .6em !important; font-size: .86em; font-weight: 500; text-decoration: none !important;
+}
+body.bounce-on .markdown-source-view .cm-hashtag-begin { border-radius: 999px 0 0 999px !important; padding-right: 0 !important; }
+body.bounce-on .markdown-source-view .cm-hashtag-end { border-radius: 0 999px 999px 0 !important; padding-left: 0 !important; }
+
+/* 还没建的笔记链接：灰色虚线，一眼分得出 */
+body.bounce-on .markdown-rendered a.internal-link.is-unresolved,
+body.bounce-on .markdown-source-view .is-unresolved .cm-underline { color: var(--text-muted) !important; opacity: 1; text-decoration: underline dashed rgba(120,120,128,.5) !important; text-underline-offset: 3px; }
+
+/* 图片：圆角 + 很淡的阴影 */
+body.bounce-on .markdown-rendered img:not(.emoji),
+body.bounce-on .markdown-source-view .image-embed img { border-radius: 14px; box-shadow: 0 2px 12px rgba(0,0,0,.08); }
+
+/* 嵌入的笔记 ![[ ]]：圆角浅灰卡片 */
+body.bounce-on .markdown-rendered .internal-embed.markdown-embed,
+body.bounce-on .markdown-source-view .markdown-embed {
+  border: none !important; border-radius: 14px; background: var(--ios-card); padding: 10px 16px !important;
+}
+
+/* 提示框（callout）：按类型上一层淡淡的颜色，图标同色 */
+/* 提示框：不论什么类型都是同一种浅灰卡片，标题用正文颜色；只有小图标保留一点颜色，用来分辨类型 */
+body.bounce-on .callout { --callout-padding: 12px 16px; background: var(--ios-card) !important; }
+body.bounce-on .callout-title { font-weight: 650; color: var(--text-normal) !important; }
+body.bounce-on .callout-title .callout-icon { color: rgb(var(--callout-color)); }
+body.bounce-on .callout-content > :last-child { margin-bottom: 0; }
+/* 提示框小图标的颜色：清新的马卡龙色 */
+body.bounce-on .callout { --callout-color: 124,182,245; }
+body.bounce-on .callout[data-callout="note"], body.bounce-on .callout[data-callout="info"], body.bounce-on .callout[data-callout="abstract"], body.bounce-on .callout[data-callout="summary"], body.bounce-on .callout[data-callout="tldr"], body.bounce-on .callout[data-callout="todo"] { --callout-color: 124,182,245; }
+body.bounce-on .callout[data-callout="tip"], body.bounce-on .callout[data-callout="hint"], body.bounce-on .callout[data-callout="important"], body.bounce-on .callout[data-callout="success"], body.bounce-on .callout[data-callout="check"], body.bounce-on .callout[data-callout="done"] { --callout-color: 111,212,154; }
+body.bounce-on .callout[data-callout="warning"], body.bounce-on .callout[data-callout="caution"], body.bounce-on .callout[data-callout="attention"], body.bounce-on .callout[data-callout="question"], body.bounce-on .callout[data-callout="help"], body.bounce-on .callout[data-callout="faq"] { --callout-color: 245,196,106; }
+body.bounce-on .callout[data-callout="danger"], body.bounce-on .callout[data-callout="error"], body.bounce-on .callout[data-callout="bug"], body.bounce-on .callout[data-callout="failure"], body.bounce-on .callout[data-callout="fail"], body.bounce-on .callout[data-callout="missing"] { --callout-color: 245,145,138; }
+body.bounce-on .callout[data-callout="quote"], body.bounce-on .callout[data-callout="cite"], body.bounce-on .callout[data-callout="example"] { --callout-color: 185,185,192; }
+
+/* 笔记属性（开头的 --- 区域）：像设置里的一组 */
+body.bounce-on .metadata-container { background: var(--ios-card); border-radius: 14px; padding: 6px 12px !important; margin-bottom: 14px; }
+body.bounce-on .metadata-property { border-bottom: .5px solid var(--ios-sep); padding: 2px 0; }
+body.bounce-on .metadata-property:last-child { border-bottom: none; }
+body.bounce-on .metadata-properties-heading { display: none; }
+
+/* 脚注：小一号、灰色 */
+body.bounce-on .markdown-rendered .footnotes { font-size: .88em; color: var(--text-muted); }
+body.bounce-on .markdown-rendered sup a { color: var(--ios-blue); text-decoration: none; }
+
+/* 中文长文更好读：两端对齐、标点不挤 */
+body.bounce-on .markdown-rendered p { text-align: justify; text-justify: inter-ideograph; }
+/* 提示框里的列表、待办：Obsidian 把圆点和勾选框挂在文字左边外侧，而提示框会把超出圆角的部分裁掉，
+   结果勾选框被切没了。给提示框里的列表留出左边位置，让它们回到框内 */
+body.bounce-on .callout-content ul,
+body.bounce-on .callout-content ol { padding-inline-start: 1.5em !important; margin-inline-start: 0 !important; }
+body.bounce-on .callout-content ul.contains-task-list { padding-inline-start: 1.9em !important; }
+body.bounce-on .callout-content .task-list-item-checkbox { margin-inline-start: -1.7em !important; }
+
+/* 文件顺序防闪：让列表按 order 排（顺序由插件记下来） */
+body.bounce-on .nav-files-container > div,
+body.bounce-on .nav-files-container .tree-item-children { display: flex; flex-direction: column; }
+body.bounce-on .nav-files-container .ios-show-all-row { order: 99999; }
+body.bounce-on .nav-files-container .tree-item.ios-pinned { order: -1 !important; }
+
+/* 挑几段发给 AI */
+.ios-pick-modal .modal-content { display: flex; flex-direction: column; max-height: 70vh; }
+.ios-pick-list { overflow-y: auto; flex: 1; background: var(--background-secondary); border-radius: 14px; }
+.ios-pick-row { display: flex; align-items: center; gap: 12px; padding: 11px 14px 11px 12px; border-bottom: 0.5px solid var(--background-modifier-border); cursor: pointer; }
+.ios-pick-row:last-child { border-bottom: none; }
+.ios-pick-dot { flex: none; width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--text-faint); transition: background .15s, border-color .15s; position: relative; }
+.ios-pick-row.is-on .ios-pick-dot { background: var(--interactive-accent); border-color: var(--interactive-accent); }
+.ios-pick-row.is-on .ios-pick-dot::after { content: ""; position: absolute; left: 7px; top: 3px; width: 5px; height: 10px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.ios-pick-text { min-width: 0; flex: 1; }
+.ios-pick-title { font-weight: 600; }
+.ios-pick-sub { font-size: .8em; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+.ios-pick-bar { display: flex; gap: 8px; padding-top: 12px; }
+.ios-pick-bar button { flex: 1; height: 44px; border-radius: 12px; }
+
 /* ---------- Psyche-style typography (Settings → More Tools) ----------
    Measured from psyche.co articles. Phones: 17px text on 30px lines, headings
    25px/30px, title 40px/48px. Desktop: 19px on 34px, headings 32px/40px, title
@@ -320,4 +819,44 @@ body.mt-psyche .markdown-rendered blockquote {
 	padding-inline-start: 24px !important;
 	border-inline-start-width: 2px !important;
 	margin-inline-start: 0 !important;
+}
+
+/* ---------- With both on: the Psyche look, and editing and reading still lay out the same ----------
+   Quotes are a grey card in both views, text 16px in from its edge; the hidden ">" hangs in that margin.
+   Paragraphs are not justified and list items keep Obsidian's spacing, as the editor cannot follow either.
+   Links keep Psyche's underline, so they still show in the text colour. */
+body.mt-psyche.bounce-on .markdown-source-view.mod-cm6.is-live-preview .cm-line.HyperMD-quote {
+	padding-inline-start: 16px !important;
+}
+
+body.mt-psyche.bounce-on .markdown-source-view.mod-cm6.is-live-preview .cm-line.HyperMD-quote .cm-formatting-quote {
+	width: 16px;
+	margin-inline-start: -16px;
+}
+
+body.mt-psyche.bounce-on .workspace-leaf-content[data-type="markdown"] .markdown-rendered blockquote {
+	padding-inline-start: 16px !important;
+	border-inline-start-width: 0 !important;
+}
+
+body.mt-psyche.bounce-on .workspace-leaf-content[data-type="markdown"] .markdown-rendered p {
+	text-align: start;
+}
+
+body.mt-psyche.bounce-on .workspace-leaf-content[data-type="markdown"] :is(.markdown-rendered a:not(.tag), .cm-hmd-internal-link, .cm-link) {
+	text-decoration: underline !important;
+}
+
+body.mt-psyche .workspace-leaf-content[data-type="markdown"] .cm-table-widget :is(td, th) {
+	font-family: var(--mt-body-font) !important;
+	font-size: var(--mt-size) !important;
+	line-height: var(--mt-line) !important;
+}
+
+body.mt-psyche.bounce-on .workspace-leaf-content[data-type="markdown"] .markdown-rendered blockquote > :first-child {
+	margin-block-start: 0 !important;
+}
+
+body.mt-psyche.bounce-on .workspace-leaf-content[data-type="markdown"] .markdown-rendered blockquote > :last-child {
+	margin-block-end: 0 !important;
 }

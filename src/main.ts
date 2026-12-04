@@ -1,8 +1,10 @@
-import { App, Editor, EditorChange, MarkdownView, Menu, Plugin, PluginSettingTab, Setting, WorkspaceLeaf, debounce } from "obsidian";
+import { App, Editor, EditorChange, MarkdownView, Menu, Platform, Plugin, PluginSettingTab, Setting, debounce } from "obsidian";
+import type { Extension } from "@codemirror/state";
 import { spaceLines } from "./spacing";
-import type { EditorView } from "@codemirror/view";
+import { EditorView } from "@codemirror/view";
 import { Fold, Level, createFold } from "./fold/editor";
 import type { Pick } from "./fold/ai";
+import { IosUi } from "./ios/ui";
 
 // Obsidian stores its interface language in localStorage ("zh", "zh-TW", "en", ...).
 const lang = window.localStorage.getItem("language") ?? "en";
@@ -15,6 +17,12 @@ interface Settings {
 	model: string;
 	/** Psyche-style typography for notes. */
 	psyche: boolean;
+	/** The phone interface and note styling merged in from the bounce-scroll plugin. */
+	ios: boolean;
+	/** Notes pinned to the top of their folder by swiping right in the file list. */
+	pinned: string[];
+	/** Obsidian's API version at the last start, to run the health check after an update. */
+	lastApiVersion?: string;
 	/** Obsidian's view defaults saved by the old "one view" option (1.3–1.5), restored once. */
 	savedViewConfig?: { defaultViewMode: unknown; livePreview: unknown } | null;
 	lastLevel: Level;
@@ -29,6 +37,8 @@ const DEFAULTS: Settings = {
 	baseUrl: "https://api.deepseek.com",
 	model: "deepseek-chat",
 	psyche: true,
+	ios: true,
+	pinned: [],
 	lastLevel: 2,
 	folded: {},
 	picks: {},
@@ -40,10 +50,14 @@ export default class MoreToolsPlugin extends Plugin {
 	private fold!: Fold;
 	private headerButtons = new WeakSet<MarkdownView>();
 	private headerEls: HTMLElement[] = [];
+	private ui: IosUi | null = null;
+	/** Editor extensions that belong to the phone interface; emptied when it is switched off. */
+	private iosExtensions: Extension[] = [];
 
 	async onload() {
 		const data = (await this.loadData()) as Partial<Settings> | null;
-		this.settings = { ...DEFAULTS, ...data, picks: data?.picks ?? {}, folded: data?.folded ?? {} };
+		this.settings = { ...DEFAULTS, ...data, picks: data?.picks ?? {}, folded: data?.folded ?? {}, pinned: data?.pinned ?? [] };
+		if (!data || !("pinned" in data)) await this.importBounceScroll();
 		for (const [hash, [key, core]] of Object.entries(this.settings.picks)) this.cache.set(hash, { key, core });
 
 		this.restoreViewDefaults();
@@ -53,6 +67,31 @@ export default class MoreToolsPlugin extends Plugin {
 		this.fold = createFold(this);
 		this.registerEditorExtension(this.fold.extension);
 		this.addSettingTab(new MoreToolsSettingTab(this.app, this));
+
+		this.registerEditorExtension(this.iosExtensions);
+		await this.retireBounceScroll();
+		this.setIos(this.settings.ios);
+		this.addCommand({
+			id: "pick-sections-for-ai",
+			name: "挑几段发给 AI（按标题勾选、复制）",
+			icon: "copy-check",
+			checkCallback: (checking) => {
+				const file = this.app.workspace.getActiveFile();
+				if (!this.ui || !file || file.extension !== "md") return false;
+				if (!checking) void this.ui.openPickSections(file);
+				return true;
+			},
+		});
+		this.addCommand({
+			id: "health-check",
+			name: "体检（检查哪些效果失灵了）",
+			checkCallback: (checking) => {
+				const run = this.ui?.runHealthCheck;
+				if (!run) return false;
+				if (!checking) run();
+				return true;
+			},
+		});
 
 		this.addCommand({
 			id: "fold-toggle",
@@ -125,6 +164,46 @@ export default class MoreToolsPlugin extends Plugin {
 	onunload() {
 		document.body.removeClass("mt-psyche");
 		this.headerEls.forEach((el) => el.remove());
+	}
+
+	/** Turns the phone interface and note styling on or off. */
+	setIos(on: boolean) {
+		if (on && !this.ui) {
+			this.ui = new IosUi(this);
+			this.addChild(this.ui);
+			// Lets the text run on behind the keyboard toolbar and still scroll clear of it.
+			if (Platform.isMobile) this.iosExtensions.push(EditorView.scrollMargins.of(() => ({ bottom: 60 })));
+		} else if (!on && this.ui) {
+			this.removeChild(this.ui);
+			this.ui = null;
+			this.iosExtensions.length = 0;
+		} else return;
+		this.app.workspace.updateOptions();
+	}
+
+	/** Pins and the last seen Obsidian version, from the bounce-scroll plugin this replaces. */
+	private async importBounceScroll() {
+		try {
+			const path = `${this.app.vault.configDir}/plugins/bounce-scroll/data.json`;
+			if (!(await this.app.vault.adapter.exists(path))) return;
+			const old = JSON.parse(await this.app.vault.adapter.read(path)) as { pinned?: unknown; lastApiVersion?: unknown };
+			if (Array.isArray(old.pinned)) this.settings.pinned = old.pinned.filter((p): p is string => typeof p === "string");
+			if (typeof old.lastApiVersion === "string") this.settings.lastApiVersion = old.lastApiVersion;
+			this.saveSoon();
+		} catch (e) {
+			console.error(e);
+		}
+	}
+
+	/** Its features live here now; running both would bounce, swipe and restyle everything twice. */
+	private async retireBounceScroll() {
+		const plugins = (this.app as unknown as { plugins?: { enabledPlugins?: Set<string>; disablePluginAndSave?(id: string): Promise<unknown> } }).plugins;
+		if (!plugins?.enabledPlugins?.has("bounce-scroll") || !plugins.disablePluginAndSave) return;
+		try {
+			await plugins.disablePluginAndSave("bounce-scroll");
+		} catch (e) {
+			console.error(e);
+		}
 	}
 
 	private cmOf(view: MarkdownView): EditorView | null {
@@ -227,6 +306,17 @@ class MoreToolsSettingTab extends PluginSettingTab {
 				t.setValue(this.plugin.settings.psyche).onChange((v) => {
 					this.plugin.settings.psyche = v;
 					document.body.toggleClass("mt-psyche", v);
+					this.plugin.saveSoon();
+				}),
+			);
+
+		new Setting(containerEl)
+			.setName("更好的页面")
+			.setDesc("回弹滚动、文件列表侧滑置顶和删除、液态玻璃、从按钮长出来的菜单、标题下的信息行，以及表格、复选框、引用等正文美化。")
+			.addToggle((t) =>
+				t.setValue(this.plugin.settings.ios).onChange((v) => {
+					this.plugin.settings.ios = v;
+					this.plugin.setIos(v);
 					this.plugin.saveSoon();
 				}),
 			);
