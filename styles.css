@@ -299,3 +299,25 @@ body.mt-psyche:not(.is-phone) .workspace-leaf-content[data-type="markdown"] .mar
 body.mt-psyche.is-phone .workspace-leaf-content[data-type="markdown"] .markdown-preview-view {
 	scrollbar-gutter: auto !important;
 }
+
+/* Quotes: reading view puts the text 26px in (a 2px line and 24px). Editing view
+   keeps the ">" as invisible text, which pushes the quote over by its width; give
+   quote lines the same 26px and hang the ">" in that margin so it takes no space,
+   hidden or shown. */
+body.mt-psyche .markdown-source-view.mod-cm6.is-live-preview .cm-line.HyperMD-quote {
+	padding-inline-start: 26px !important;
+}
+
+body.mt-psyche .markdown-source-view.mod-cm6.is-live-preview .cm-line.HyperMD-quote .cm-formatting-quote {
+	display: inline-block;
+	width: 1.2em;
+	margin-inline-start: -1.2em;
+	text-indent: 0;
+	white-space: pre;
+}
+
+body.mt-psyche .markdown-rendered blockquote {
+	padding-inline-start: 24px !important;
+	border-inline-start-width: 2px !important;
+	margin-inline-start: 0 !important;
+}
