@@ -251,7 +251,9 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
     this.folderStates = new Set();
     this.folderBusy = new WeakSet();
     const tryPatch = () => {
-      for (const leaf of this.app.workspace.getLeavesOfType('file-explorer')) {
+      let leaves = [];
+      try { leaves = this.app.workspace.getLeavesOfType('file-explorer') || []; } catch (e) {}
+      for (const leaf of leaves) {
         const items = leaf.view && leaf.view.fileItems;
         if (!items) continue;
         const item = Object.values(items).find((it) => it && it.childrenEl && it.vChildren && typeof it.setCollapsed === 'function');
@@ -428,7 +430,8 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
         const path = title && title.getAttribute('data-path');
         let row = folder.querySelector(':scope > .ios-show-all-row');
         // 文件列表只画看得见的行：从文件夹自己的清单里拿每一项（没画出来的也算），藏的标记跟着行走，后画出来的也是藏好的
-        const leaf = this.app.workspace.getLeavesOfType('file-explorer')[0];
+        let leaf = null;
+        try { leaf = (this.app.workspace.getLeavesOfType('file-explorer') || [])[0]; } catch (e) {}
         const fi = leaf && leaf.view && leaf.view.fileItems && path ? leaf.view.fileItems[path] : null;
         const items = fi && fi.vChildren && fi.vChildren.children ? fi.vChildren.children.map((c) => c.el).filter(Boolean)
           : kids ? [...kids.children].filter((c) => c.classList.contains('tree-item')) : [];
