@@ -269,3 +269,14 @@ body.mt-psyche .markdown-rendered :is(h1, h2, h3) {
 body.mt-psyche .workspace-leaf-content[data-type="markdown"] :is(.markdown-rendered a, .cm-hmd-internal-link, .cm-link, .cm-url) {
 	color: var(--text-normal) !important;
 }
+
+/* Side margins on phones: 16px, as on psyche.co. */
+body.mt-psyche.is-phone .workspace-leaf-content[data-type="markdown"] {
+	--file-margins: 16px;
+}
+
+body.mt-psyche.is-phone .workspace-leaf-content[data-type="markdown"] :is(.view-content > .markdown-source-view.mod-cm6 > .cm-editor > .cm-scroller, .markdown-preview-view) {
+	padding-left: 16px !important;
+	padding-right: 16px !important;
+	scrollbar-gutter: auto !important;
+}
