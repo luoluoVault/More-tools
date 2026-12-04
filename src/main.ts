@@ -28,8 +28,8 @@ interface Settings {
 	lastLevel: Level;
 	/** Notes left folded, and at which level. */
 	folded: Record<string, Level>;
-	/** AI picks by paragraph hash: [key sentence numbers, core sentence number]. */
-	picks: Record<string, [number[], number]>;
+	/** AI picks by paragraph hash: [key sentence numbers, core sentence number, on the main line (1) or not (0)]. */
+	picks: Record<string, [number[], number, number?]>;
 }
 
 const DEFAULTS: Settings = {
@@ -58,7 +58,14 @@ export default class MoreToolsPlugin extends Plugin {
 		const data = (await this.loadData()) as Partial<Settings> | null;
 		this.settings = { ...DEFAULTS, ...data, picks: data?.picks ?? {}, folded: data?.folded ?? {}, pinned: data?.pinned ?? [] };
 		if (!data || !("pinned" in data)) await this.importBounceScroll();
-		for (const [hash, [key, core]] of Object.entries(this.settings.picks)) this.cache.set(hash, { key, core });
+		// Picks from before 1.12 say nothing about the main line: they are asked for again.
+		for (const [hash, [key, core, spine]] of Object.entries(this.settings.picks)) {
+			if (spine === undefined) delete this.settings.picks[hash];
+			else this.cache.set(hash, { key, core, spine: spine === 1 });
+		}
+		// The 标题 level (4) is gone: notes left there open at 骨架.
+		if ((this.settings.lastLevel as number) > 3) this.settings.lastLevel = 3;
+		for (const [path, level] of Object.entries(this.settings.folded)) if ((level as number) > 3) this.settings.folded[path] = 3;
 
 		this.restoreViewDefaults();
 
@@ -101,7 +108,7 @@ export default class MoreToolsPlugin extends Plugin {
 				if (ctx instanceof MarkdownView) this.toggleFold(ctx);
 			},
 		});
-		(["原文", "关键句", "骨架", "标题"] as const).forEach((name, i) =>
+		(["原文", "关键句", "骨架"] as const).forEach((name, i) =>
 			this.addCommand({
 				id: `fold-level-${i + 1}`,
 				name: `折叠到${name}`,
@@ -254,7 +261,7 @@ export default class MoreToolsPlugin extends Plugin {
 	addPicks(picks: Map<string, Pick>) {
 		for (const [hash, pick] of picks) {
 			this.cache.set(hash, pick);
-			this.settings.picks[hash] = [pick.key, pick.core];
+			this.settings.picks[hash] = [pick.key, pick.core, pick.spine ? 1 : 0];
 		}
 		this.saveSoon();
 	}

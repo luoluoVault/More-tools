@@ -4,10 +4,14 @@
 
 import type { Unit } from "./blocks";
 
-/** The picks for one unit: key sentences (1–3) and the single core sentence among them. */
+/**
+ * The picks for one unit: key sentences (about a third of them), the single core sentence
+ * among them, and whether the unit is part of the article's main line (shown at 骨架).
+ */
 export interface Pick {
 	key: number[];
 	core: number;
+	spine: boolean;
 }
 
 export interface AiConfig {
@@ -19,28 +23,19 @@ export interface AiConfig {
 /** Sends a chat request and returns the reply text. Injected so the logic can be tested. */
 export type ChatFn = (config: AiConfig, system: string, user: string) => Promise<string>;
 
-const SYSTEM = `你是阅读助手。用户给你一篇文章里的若干段落，每段的句子都已编号。
-你的任务是从原文里挑句子，不改写、不概括、不补充。
+const SYSTEM = `你是阅读助手。用户给你一篇文章（或其中连续的一部分），按段编号，每段的句子也编了号；列表里的每一条算一段。
+你只从原文里挑，不改写、不概括、不补充。
 
-对每一段：
-- key：挑 1 到 3 句。只读这几句，就能知道这段在说什么、为什么。优先选作者的论点、结论、关键事实或理由，略过铺垫、举例的细节和过渡。
-- core：从 key 里再挑出最核心的 1 句。
+对每一段给出：
+- key：这一段的关键句。只读这几句就能知道这段在说什么、为什么。要少：大约是这段句子数的三分之一，向上取整（1 到 3 句的段挑 1 句，4 到 6 句挑 2 句，以此类推）。优先选论点、结论、关键事实或理由，略过铺垫、举例细节和过渡。
+- core：key 里最核心的 1 句。
+- spine：true 或 false。把全文当作一个整体：只读 spine 为 true 的段落（每段只读 core），就能顺下来这篇文章的主线。只有撑起主线的段落给 true：中心论点、推理的每一步、结论。举例、铺垫、重复、补充说明、过渡都给 false。通常全文只有四分之一左右的段落是 true。同一组列表，如果它本身就是主线的一步，每一条都给 true，否则都给 false。
 
-只输出 JSON，格式：{"段号": {"key": [句号, ...], "core": 句号}, ...}
+只输出 JSON，格式：{"P0": {"key": [句号, ...], "core": 句号, "spine": true}, ...}
 必须覆盖用户给出的每一个段号，句号用给出的数字。`;
 
-/** Units that need the model: those with more than one sentence and no cached pick. */
-export function needsAi(unit: Unit): boolean {
-	return unit.sentences.length > 1;
-}
-
-/** A unit with a single sentence needs no model: that sentence is the whole point. */
-export function trivialPick(unit: Unit): Pick | null {
-	return unit.sentences.length <= 1 ? { key: [0], core: 0 } : null;
-}
-
 /** Groups units into requests of bounded size. */
-export function chunkUnits(units: Unit[], maxChars = 6000, maxUnits = 40): Unit[][] {
+export function chunkUnits(units: Unit[], maxChars = 8000, maxUnits = 80): Unit[][] {
 	const chunks: Unit[][] = [];
 	let cur: Unit[] = [];
 	let size = 0;
@@ -60,7 +55,7 @@ export function chunkUnits(units: Unit[], maxChars = 6000, maxUnits = 40): Unit[
 export function buildPrompt(title: string, units: Unit[]): string {
 	const parts = [`文章标题：${title}`, ""];
 	units.forEach((u, p) => {
-		parts.push(`P${p}`);
+		parts.push(u.list ? `P${p}（列表的一条）` : `P${p}`);
 		u.sentences.forEach((s, k) => parts.push(`[${k}] ${s.trim().replace(/\s*\n\s*/g, " ")}`));
 		parts.push("");
 	});
@@ -84,15 +79,27 @@ export function parseReply(reply: string, units: Unit[]): Map<string, Pick> {
 		if (typeof entry !== "object" || entry === null) return;
 		const n = u.sentences.length;
 		const valid = (x: unknown): x is number => typeof x === "number" && Number.isInteger(x) && x >= 0 && x < n;
+		const spine = (entry as { spine?: unknown }).spine === true;
+		if (n <= 1) {
+			out.set(u.hash, { key: [0], core: 0, spine });
+			return;
+		}
 		const rawKey = (entry as { key?: unknown }).key;
-		const key = [...new Set(Array.isArray(rawKey) ? rawKey.filter(valid) : [])].sort((a, b) => a - b).slice(0, 3);
+		const most = Math.max(1, Math.ceil(n / 3));
+		const key = [...new Set(Array.isArray(rawKey) ? rawKey.filter(valid) : [])].sort((a, b) => a - b).slice(0, most);
 		const rawCore = (entry as { core?: unknown }).core;
 		if (key.length === 0) {
 			if (!valid(rawCore)) return;
 			key.push(rawCore);
 		}
-		const core = valid(rawCore) && key.includes(rawCore) ? rawCore : key[0];
-		out.set(u.hash, { key, core });
+		// The core sentence is always one of the key ones.
+		if (valid(rawCore) && !key.includes(rawCore)) {
+			if (key.length >= most) key.pop();
+			key.push(rawCore);
+			key.sort((a, b) => a - b);
+		}
+		const core = valid(rawCore) ? rawCore : key[0];
+		out.set(u.hash, { key, core, spine });
 	});
 	return out;
 }

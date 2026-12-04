@@ -14,6 +14,8 @@ export interface Unit {
 	hash: string;
 	/** Where each line of `text` sits in the note: document offset and length. */
 	pieces: Piece[];
+	/** An item of a list rather than a paragraph. */
+	list?: boolean;
 }
 
 export interface Piece {
@@ -305,7 +307,7 @@ export function parseBlocks(note: string): Block[] {
 				items: items.map((it) => ({
 					depth: widths.indexOf(it.width),
 					marker: /^\d/.test(it.marker) || it.marker === "☐" || it.marker === "☑" ? it.marker : "•",
-					unit: unitFromPieces(it.parts),
+					unit: { ...unitFromPieces(it.parts), list: true },
 				})),
 			});
 			i = j;

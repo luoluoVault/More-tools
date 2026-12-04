@@ -24,17 +24,16 @@ Fold a note right in the editor: read and edit in the same place. Tap the layers
 | Level | Shows |
 |---|---|
 | 原文 | the whole note |
-| 关键句 | 1–3 sentences of each paragraph, word for word |
-| 骨架 | one sentence per paragraph, word for word |
-| 标题 | headings only; click one to open the full text there |
+| 关键句 | about a third of the sentences of each paragraph and list item, word for word |
+| 骨架 | the article's main line: only the paragraphs that carry it, one sentence each; examples, set-up and asides fold away whole, and a list item that opens with a bold label keeps just the label |
 
-The model (DeepSeek by default) only answers with sentence numbers, so every word shown is the author's. Picks are cached: a note costs one request the first time and none after; an edited paragraph is asked again a few seconds after you stop typing.
+The model (DeepSeek by default) only answers with sentence numbers and which paragraphs carry the main line, so every word shown is the author's. Without an API key the note stays as it is and the bar says so. Picks are cached: a note costs one request the first time and none after; an edited paragraph is asked again a few seconds after you stop typing.
 
 - Click into a folded paragraph to open it: the sentences that were not picked show faintly, and you can edit anything.
 - Switch levels with the bar, Ctrl/⌘ + scroll, a two-finger pinch, or the 「折叠到…」 commands (bindable to hotkeys).
 - Nothing jumps: when text is hidden or shown (a level change, clicking into a paragraph, the AI's picks arriving, 自测) the lines glide to their new place on a spring and an opened paragraph unrolls downwards; the level pill slides between levels and the bar slides in.
 - Each note remembers whether it was folded and at which level.
-- 自测 (at 骨架): paragraphs show in full; think of the point, then click into the paragraph to see which sentence was picked.
+- 自测 (at 骨架): the main-line paragraphs show in full; think of the point, then click into the paragraph to see which sentence was picked.
 - Settings → More Tools: DeepSeek API key, model, endpoint.
 
 ## Add spaces between Chinese and English

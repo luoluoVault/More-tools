@@ -5,11 +5,11 @@ import { Extension, Range, StateEffect, StateField, EditorState } from "@codemir
 import { Decoration, DecorationSet, EditorView, Panel, PluginValue, ViewPlugin, ViewUpdate, showPanel } from "@codemirror/view";
 import { editorInfoField } from "obsidian";
 import { Block, Unit, docOffset, docRanges, parseBlocks, sentenceStarts } from "./blocks";
-import { Pick as SentencePick, pickSentences, trivialPick } from "./ai";
+import { Pick as SentencePick, pickSentences } from "./ai";
 import { chatWithRequestUrl } from "./request";
 
-export type Level = 1 | 2 | 3 | 4;
-const LEVELS = ["原文", "关键句", "骨架", "标题"];
+export type Level = 1 | 2 | 3;
+const LEVELS = ["原文", "关键句", "骨架"];
 
 /** What the editor needs from the plugin. */
 export interface FoldHost {
@@ -34,13 +34,14 @@ interface FoldState {
 	loading: boolean;
 	status: Status | null;
 	blocks: Block[];
-	hasHeadings: boolean;
+	/** No API key: the AI cannot be asked, so nothing is shown as waiting for it. */
+	noKey: boolean;
 	deco: DecorationSet;
 	hidden: DecorationSet;
 }
 
 export const setFold = StateEffect.define<Partial<Pick<FoldState, "on" | "level" | "quiz">>>();
-const setLoading = StateEffect.define<{ loading: boolean; status: Status | null }>();
+const setLoading = StateEffect.define<{ loading: boolean; status: Status | null; noKey?: boolean }>();
 const picksChanged = StateEffect.define<null>();
 
 const hideInline = Decoration.replace({});
@@ -57,24 +58,55 @@ export interface Fold {
 }
 
 export function createFold(host: FoldHost): Fold {
-	const pickFor = (u: Unit) => trivialPick(u) ?? host.cache.get(u.hash) ?? null;
+	const pickFor = (u: Unit): SentencePick | null => host.cache.get(u.hash) ?? null;
+
+	// A list item that opens with a bold label ("**戳情绪**：…"): at 骨架 only the label is left.
+	const leadOf = (u: Unit) => /^(\*\*[^*\n]+\*\*|__[^_\n]+__)\s*[：:]/.exec(u.text)?.[1].length ?? 0;
 
 	const computeDeco = (state: EditorState, fs: FoldState): { deco: DecorationSet; hidden: DecorationSet } => {
 		if (!fs.on || fs.level === 1) return { deco: Decoration.none, hidden: Decoration.none };
 		const doc = state.doc;
 		const head = state.selection.main.head;
+		const skeleton = fs.level === 3;
 		const marks: Range<Decoration>[] = [];
 		const hides: Range<Decoration>[] = [];
+		const inUnit = (u: Unit) => {
+			const r = docRanges(u, 0, u.text.length);
+			return r.length > 0 && head >= r[0][0] && head <= r[r.length - 1][1];
+		};
+		// At 骨架 a paragraph or list item off the article's main line goes as a whole (the cursor
+		// is often just left at the top of the note, so being in one does not keep it).
+		const offLine = (u: Unit) => {
+			const pick = pickFor(u);
+			return skeleton && !!pick && !pick.spine;
+		};
 
-		// Whole blocks to hide, as runs of lines (including the blank lines after them).
+		// Whole lines to hide, as runs (including the blank lines after a block).
 		const lineRuns: [number, number][] = [];
-		fs.blocks.forEach((b, idx) => {
-			const hideAll = fs.level === 4 ? b.kind !== "heading" : b.kind === "other";
-			if (!hideAll) return;
-			const last = (fs.blocks[idx + 1]?.start ?? doc.lines) - 1;
+		const addRun = (a: number, b: number) => {
 			const prev = lineRuns[lineRuns.length - 1];
-			if (prev && prev[1] + 1 >= b.start) prev[1] = last;
-			else lineRuns.push([b.start, last]);
+			if (prev && prev[1] + 1 >= a) prev[1] = Math.max(prev[1], b);
+			else lineRuns.push([a, b]);
+		};
+		const shown: Unit[] = [];
+		fs.blocks.forEach((b, idx) => {
+			const last = (fs.blocks[idx + 1]?.start ?? doc.lines) - 1;
+			if (b.kind === "other") addRun(b.start, last);
+			else if (b.kind === "para") {
+				if (offLine(b.unit)) addRun(b.start, last);
+				else shown.push(b.unit);
+			} else if (b.kind === "list") {
+				const gone = b.items.map((it) => offLine(it.unit));
+				if (gone.every(Boolean)) {
+					addRun(b.start, last);
+					return;
+				}
+				b.items.forEach((it, k) => {
+					const ps = it.unit.pieces;
+					if (!gone[k]) shown.push(it.unit);
+					else if (ps.length > 0) addRun(doc.lineAt(ps[0].from).number - 1, doc.lineAt(ps[ps.length - 1].from).number - 1);
+				});
+			}
 		});
 		for (const [a, b] of lineRuns) {
 			const from = doc.line(a + 1).from;
@@ -82,45 +114,39 @@ export function createFold(host: FoldHost): Fold {
 			if (to > from) hides.push(hideBlock.range(from, to));
 		}
 
-		if (fs.level === 2 || fs.level === 3) {
-			for (const b of fs.blocks) {
-				const units = b.kind === "para" ? [b.unit] : b.kind === "list" ? b.items.map((it) => it.unit) : [];
-				for (const u of units) {
-					if (u.pieces.length === 0) continue;
-					const pick = pickFor(u);
-					const all = docRanges(u, 0, u.text.length);
-					if (!pick) {
-						for (const [a, c] of all) marks.push(pending.range(a, c));
-						continue;
-					}
-					const shown = fs.level === 2 ? pick.key : [pick.core];
-					const starts = sentenceStarts(u);
-					const unitFrom = all[0][0];
-					const unitTo = all[all.length - 1][1];
-					const active = head >= unitFrom && head <= unitTo;
-
-					if (active) {
-						// The paragraph being read or edited opens up; what was not picked is faint.
-						u.sentences.forEach((_, k) => {
-							if (shown.includes(k)) return;
-							for (const [a, c] of docRanges(u, starts[k], starts[k + 1])) marks.push(faint.range(a, c));
-						});
-					} else if (!(fs.quiz && fs.level === 3)) {
-						// Hide runs of sentences that were not picked.
-						let k = 0;
-						while (k < u.sentences.length) {
-							if (shown.includes(k)) {
-								k++;
-								continue;
-							}
-							let end = k;
-							while (end + 1 < u.sentences.length && !shown.includes(end + 1)) end++;
-							const from = docOffset(u, starts[k], false);
-							const to = docOffset(u, Math.min(starts[end + 1], u.text.length), true);
-							if (to > from) hides.push(hideInline.range(from, to));
-							k = end + 1;
-						}
-					}
+		// Inside what is left: the picked sentences.
+		for (const u of shown) {
+			if (u.pieces.length === 0) continue;
+			const pick = pickFor(u);
+			const all = docRanges(u, 0, u.text.length);
+			if (!pick) {
+				// Waiting for the AI. Without a key nothing is coming: the text stays as it is.
+				if (!fs.noKey) for (const [a, c] of all) marks.push(pending.range(a, c));
+				continue;
+			}
+			const active = inUnit(u);
+			if (skeleton && fs.quiz && !active) continue;
+			const lead = skeleton && u.list ? leadOf(u) : 0;
+			// Pieces of the unit's text to keep, as [start, end) offsets.
+			const starts = sentenceStarts(u);
+			const keep: [number, number][] = lead
+				? [[0, lead]]
+				: (skeleton ? [pick.core] : pick.key).map((k) => [starts[k], starts[k + 1]] as [number, number]);
+			const gaps: [number, number][] = [];
+			let at = 0;
+			for (const [a, b] of keep) {
+				if (a > at) gaps.push([at, a]);
+				at = Math.max(at, b);
+			}
+			if (at < u.text.length) gaps.push([at, u.text.length]);
+			for (const [a, b] of gaps) {
+				if (active) {
+					// The paragraph being read or edited opens up; what was not picked is faint.
+					for (const [x, y] of docRanges(u, a, b)) marks.push(faint.range(x, y));
+				} else {
+					const from = docOffset(u, a, false);
+					const to = docOffset(u, b, true);
+					if (to > from) hides.push(hideInline.range(from, to));
 				}
 			}
 		}
@@ -135,7 +161,7 @@ export function createFold(host: FoldHost): Fold {
 			loading: false,
 			status: null,
 			blocks: [],
-			hasHeadings: false,
+			noKey: false,
 			deco: Decoration.none,
 			hidden: Decoration.none,
 		}),
@@ -148,6 +174,7 @@ export function createFold(host: FoldHost): Fold {
 					if (!next.on) next.status = null;
 					redo = true;
 				} else if (e.is(setLoading)) {
+					if (e.value.noKey !== undefined && e.value.noKey !== next.noKey) redo = true;
 					next = { ...next, ...e.value };
 				} else if (e.is(picksChanged)) {
 					redo = true;
@@ -158,7 +185,7 @@ export function createFold(host: FoldHost): Fold {
 			}
 			if (tr.docChanged || (redo && v.blocks.length === 0 && !v.on)) {
 				const blocks = parseBlocks(tr.state.doc.toString());
-				next = { ...next, blocks, hasHeadings: blocks.some((b) => b.kind === "heading") };
+				next = { ...next, blocks };
 				redo = true;
 			}
 			if (tr.selection) redo = true;
@@ -186,7 +213,6 @@ export function createFold(host: FoldHost): Fold {
 
 	const changeLevel = (view: EditorView, level: Level) => {
 		const fs = view.state.field(field);
-		if (level === 4 && !fs.hasHeadings) return;
 		if (fs.on && level === fs.level) return;
 		const anchor = Math.min(pinned.get(view) ?? topPos(view), view.state.doc.length);
 		view.dispatch({
@@ -230,7 +256,6 @@ export function createFold(host: FoldHost): Fold {
 			const fs = view.state.field(field);
 			segEls.forEach((el, i) => {
 				el.toggleClass("is-active", i + 1 === fs.level);
-				el.toggleClass("is-disabled", i === 3 && !fs.hasHeadings);
 			});
 			// 自测 comes and goes at 骨架; the level buttons slide aside for it instead of jumping.
 			const showQuiz = fs.level === 3;
@@ -381,10 +406,10 @@ export function createFold(host: FoldHost): Fold {
 			const todo = new Map<string, Unit>();
 			for (const b of fs.blocks) {
 				const units = b.kind === "para" ? [b.unit] : b.kind === "list" ? b.items.map((it) => it.unit) : [];
-				for (const u of units) if (!trivialPick(u) && !host.cache.has(u.hash)) todo.set(u.hash, u);
+				for (const u of units) if (!host.cache.has(u.hash)) todo.set(u.hash, u);
 			}
 			if (todo.size === 0) {
-				if (fs.status) view.dispatch({ effects: setLoading.of({ loading: false, status: null }) });
+				if (fs.status || fs.noKey) view.dispatch({ effects: setLoading.of({ loading: false, status: null, noKey: false }) });
 				return;
 			}
 			const { apiKey, baseUrl, model } = host.settings;
@@ -392,13 +417,14 @@ export function createFold(host: FoldHost): Fold {
 				view.dispatch({
 					effects: setLoading.of({
 						loading: false,
-						status: { text: "需要 DeepSeek 密钥才能折叠成关键句和骨架", action: { label: "去设置", run: () => host.openSettings() } },
+						noKey: true,
+						status: { text: "还没填 DeepSeek 密钥，现在显示的是原文", action: { label: "去设置", run: () => host.openSettings() } },
 					}),
 				});
 				return;
 			}
 			this.inflight = true;
-			view.dispatch({ effects: setLoading.of({ loading: true, status: null }) });
+			view.dispatch({ effects: setLoading.of({ loading: true, status: null, noKey: false }) });
 			const title = view.state.field(editorInfoField, false)?.file?.basename ?? "";
 			const { missing, error } = await pickSentences(chatWithRequestUrl, { apiKey, baseUrl, model }, title, [...todo.values()], (picks) => {
 				host.addPicks(picks);
@@ -407,7 +433,7 @@ export function createFold(host: FoldHost): Fold {
 			this.inflight = false;
 			const status: Status | null =
 				missing > 0
-					? { text: `有 ${missing} 段没取到关键句${error ? `：${error}` : ""}`, action: { label: "重试", run: () => this.fetch() } }
+					? { text: `有 ${missing} 段 AI 没挑出来${error ? `：${error}` : ""}`, action: { label: "重试", run: () => this.fetch() } }
 					: null;
 			view.dispatch({ effects: setLoading.of({ loading: false, status }) });
 		}
@@ -445,28 +471,12 @@ export function createFold(host: FoldHost): Fold {
 		private step(dir: 1 | -1) {
 			const fs = this.view.state.field(field);
 			let next = fs.level + dir;
-			if (next === 4 && !fs.hasHeadings) next = 3;
-			if (next >= 1 && next <= 4) changeLevel(this.view, next as Level);
+			if (next >= 1 && next <= 3) changeLevel(this.view, next as Level);
 		}
 	}
 
-	// At 标题, clicking a heading opens the full text there.
-	const headingJump = EditorView.domEventHandlers({
-		click(_e, view) {
-			if (view.state.field(field).level !== 4 || !view.state.field(field).on) return false;
-			window.setTimeout(() => {
-				const pos = view.state.selection.main.head;
-				const line = view.state.doc.lineAt(pos);
-				if (!/^#{1,6}\s/.test(line.text)) return;
-				pinned.delete(view);
-				view.dispatch({ effects: [setFold.of({ level: 1 }), EditorView.scrollIntoView(line.from, { y: "start" })] });
-			}, 0);
-			return false;
-		},
-	});
-
 	return {
-		extension: [field, ViewPlugin.fromClass(FoldPlugin), headingJump],
+		extension: [field, ViewPlugin.fromClass(FoldPlugin)],
 		toggle(view) {
 			const fs = view.state.field(field, false);
 			if (!fs) return;
@@ -475,9 +485,8 @@ export function createFold(host: FoldHost): Fold {
 				return;
 			}
 			view.dispatch({ effects: setFold.of({ on: true }) });
-			const level = host.settings.lastLevel === 4 && !view.state.field(field).hasHeadings ? 2 : host.settings.lastLevel;
 			view.dispatch({ effects: setFold.of({ on: false }) });
-			changeLevel(view, level);
+			changeLevel(view, host.settings.lastLevel);
 		},
 		setLevel: changeLevel,
 	};

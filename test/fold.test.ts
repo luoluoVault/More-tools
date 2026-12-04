@@ -84,10 +84,11 @@ test("reply parsing keeps only valid sentence numbers", () => {
 	const units = [makeUnit("a。b。c。d。e。"), makeUnit("x。y。"), makeUnit("m。n。"), makeUnit("p。q。")];
 	const reply = '好的：```json\n{"P0":{"key":[4,1,1,9,0,2],"core":2},"P1":{"key":[],"core":1},"P2":{"key":"x"},"3":{"key":[1],"core":0}}```';
 	const picks = parseReply(reply, units);
-	assert.deepEqual(picks.get(units[0].hash), { key: [0, 1, 2], core: 2 });
-	assert.deepEqual(picks.get(units[1].hash), { key: [1], core: 1 });
+	// Five sentences: at most two key ones, and the core is always among them.
+	assert.deepEqual(picks.get(units[0].hash), { key: [0, 2], core: 2, spine: false });
+	assert.deepEqual(picks.get(units[1].hash), { key: [1], core: 1, spine: false });
 	assert.equal(picks.has(units[2].hash), false);
-	assert.deepEqual(picks.get(units[3].hash), { key: [1], core: 1 });
+	assert.deepEqual(picks.get(units[3].hash), { key: [0], core: 0, spine: false });
 	assert.equal(parseReply("not json", units).size, 0);
 });
 
@@ -138,4 +139,16 @@ test("units know where their text sits in the note", async () => {
 	assert.equal(note.slice(docOffset(quote, st[1], false), docOffset(quote, st[2], true)), "\n> 第二句。");
 	assert.equal(note.slice(docOffset(list, sentenceStarts(list)[2], false), docOffset(list, list.text.length, true)), "\n  续行丙。");
 	assert.deepEqual(blocks.map((b) => [b.kind, b.start, b.end]), [["heading", 0, 0], ["para", 2, 3], ["list", 5, 6], ["para", 8, 8]]);
+});
+
+test("reply parsing reads the main line, and one-sentence units need only that", () => {
+	const units = [makeUnit("只有一句。"), makeUnit("甲。乙。丙。丁。")];
+	const picks = parseReply('{"P0":{"spine":true},"P1":{"key":[0,1,3],"core":3,"spine":true}}', units);
+	assert.deepEqual(picks.get(units[0].hash), { key: [0], core: 0, spine: true });
+	assert.deepEqual(picks.get(units[1].hash), { key: [0, 3], core: 3, spine: true });
+});
+
+test("prompt marks list items", () => {
+	const [, list] = unitsOf(parseBlocks("段落。\n\n- 条目。"));
+	assert.match(buildPrompt("t", [list]), /P0（列表的一条）/);
 });
