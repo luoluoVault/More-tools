@@ -8,7 +8,7 @@ Obsidian has two views of a note, editing and reading, and the layout jumps when
 
 ## Psyche 排版
 
-Notes take the typography of psyche.co articles: 19px text with 34px lines on desktop (18px / 32px on phones, about 19 Chinese characters a line), 24px between paragraphs, 16px between list items, serif headings in deep red with 48px above and 32px below, and a warm paper background in the light theme. Live preview and reading view are spaced the same. Chinese body text uses the system font (PingFang, Microsoft YaHei, Noto Sans CJK), headings use Songti / Noto Serif CJK. Turn it off in Settings → More Tools.
+Notes take the typography of psyche.co articles, measured from the site: on phones 17px serif text on 30px lines, headings 25px, title 40px; on desktop 19px on 34px lines, headings 32px, title 56px. 24px between paragraphs, 16px between list items, 48px above and 32px below headings, text #443D3D on #F4F1EA, headings in deep red. Chinese uses the system serif (Songti / Noto Serif CJK), as psyche.co does. Live preview and reading view are spaced the same, and the core styles hold even under a theme or CSS snippet. Turn it off in Settings → More Tools.
 
 ## 折叠阅读
 
