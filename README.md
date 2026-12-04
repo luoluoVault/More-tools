@@ -2,13 +2,9 @@
 
 A growing set of small writing tools for [Obsidian](https://obsidian.md). Works on desktop, iOS and Android.
 
-## 阅读和编辑用同一个视图
-
-Obsidian has two views of a note, editing and reading, and the layout jumps when you switch. With this on (the default), every note opens in live preview, which already renders as you write, and the reading view is switched off: its button is hidden and a note that opens in reading view turns to live preview. Turn it off in Settings → More Tools to get Obsidian's original setup back.
-
 ## Psyche 排版
 
-Notes take the typography of psyche.co articles, measured from the site: on phones 17px serif text on 30px lines, headings 25px, title 40px; on desktop 19px on 34px lines, headings 32px, title 56px. 24px between paragraphs, 16px between list items, 48px above and 32px below headings, text #443D3D on #F4F1EA, headings in deep red. Chinese uses the system serif (Songti / Noto Serif CJK), as psyche.co does. Live preview and reading view are spaced the same, and the core styles hold even under a theme or CSS snippet. Turn it off in Settings → More Tools.
+Notes take the typography of psyche.co articles, measured from the site: on phones 17px serif text on 30px lines, headings 25px, title 40px; on desktop 19px on 34px lines, headings 32px, title 56px. 24px between paragraphs, 16px between list items, 48px above and 32px below headings, text #443D3D on #F4F1EA, headings in deep red. Chinese uses the system serif (Songti / Noto Serif CJK), as psyche.co does. Editing (live preview) and reading view lay the text out the same, so switching between them does not move it: runs of blank lines and blank lines at the top collapse as in reading view, and both views reserve scrollbar space alike. The core styles hold even under a theme or CSS snippet. Turn it off in Settings → More Tools.
 
 ## 折叠阅读
 

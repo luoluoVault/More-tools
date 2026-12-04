@@ -280,3 +280,22 @@ body.mt-psyche.is-phone .workspace-leaf-content[data-type="markdown"] :is(.view-
 	padding-right: 16px !important;
 	scrollbar-gutter: auto !important;
 }
+
+/* ---------- Editing and reading view lay text out the same ----------
+   Reading view shows any run of blank lines as one paragraph gap and ignores
+   blank lines at the start; editing view does the same here. */
+body.mt-psyche .markdown-source-view.mod-cm6 .cm-line:not(.HyperMD-codeblock):has(> br:only-child) + .cm-line:not(.HyperMD-codeblock):has(> br:only-child),
+body.mt-psyche .markdown-source-view.mod-cm6 .cm-content > .cm-line:first-child:has(> br:only-child) {
+	line-height: 0 !important;
+	height: 0;
+	overflow: hidden;
+}
+
+/* Both views keep room for the scrollbar the same way, so the column does not shift sideways. */
+body.mt-psyche:not(.is-phone) .workspace-leaf-content[data-type="markdown"] .markdown-preview-view {
+	scrollbar-gutter: stable;
+}
+
+body.mt-psyche.is-phone .workspace-leaf-content[data-type="markdown"] .markdown-preview-view {
+	scrollbar-gutter: auto !important;
+}

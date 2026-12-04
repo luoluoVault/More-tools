@@ -2,7 +2,6 @@ import { App, Editor, EditorChange, MarkdownView, Menu, Plugin, PluginSettingTab
 import { spaceLines } from "./spacing";
 import type { EditorView } from "@codemirror/view";
 import { Fold, Level, createFold } from "./fold/editor";
-import { SingleView } from "./single-view";
 import type { Pick } from "./fold/ai";
 
 // Obsidian stores its interface language in localStorage ("zh", "zh-TW", "en", ...).
@@ -14,11 +13,10 @@ interface Settings {
 	apiKey: string;
 	baseUrl: string;
 	model: string;
-	/** Read and edit in one view (live preview); the reading view is switched off. */
-	singleView: boolean;
 	/** Psyche-style typography for notes. */
 	psyche: boolean;
-	savedViewConfig: { defaultViewMode: unknown; livePreview: unknown } | null;
+	/** Obsidian's view defaults saved by the old "one view" option (1.3–1.5), restored once. */
+	savedViewConfig?: { defaultViewMode: unknown; livePreview: unknown } | null;
 	lastLevel: Level;
 	/** Notes left folded, and at which level. */
 	folded: Record<string, Level>;
@@ -30,9 +28,7 @@ const DEFAULTS: Settings = {
 	apiKey: "",
 	baseUrl: "https://api.deepseek.com",
 	model: "deepseek-chat",
-	singleView: true,
 	psyche: true,
-	savedViewConfig: null,
 	lastLevel: 2,
 	folded: {},
 	picks: {},
@@ -42,7 +38,6 @@ export default class MoreToolsPlugin extends Plugin {
 	settings: Settings = { ...DEFAULTS };
 	cache = new Map<string, Pick>();
 	private fold!: Fold;
-	singleView!: SingleView;
 	private headerButtons = new WeakSet<MarkdownView>();
 	private headerEls: HTMLElement[] = [];
 
@@ -51,15 +46,7 @@ export default class MoreToolsPlugin extends Plugin {
 		this.settings = { ...DEFAULTS, ...data, picks: data?.picks ?? {}, folded: data?.folded ?? {} };
 		for (const [hash, [key, core]] of Object.entries(this.settings.picks)) this.cache.set(hash, { key, core });
 
-		this.singleView = new SingleView(
-			this,
-			() => this.settings.savedViewConfig,
-			(saved) => {
-				this.settings.savedViewConfig = saved;
-				this.saveSoon();
-			},
-		);
-		this.app.workspace.onLayoutReady(() => this.singleView.setEnabled(this.settings.singleView));
+		this.restoreViewDefaults();
 
 		document.body.toggleClass("mt-psyche", this.settings.psyche);
 
@@ -137,7 +124,6 @@ export default class MoreToolsPlugin extends Plugin {
 
 	onunload() {
 		document.body.removeClass("mt-psyche");
-		this.singleView.unload();
 		this.headerEls.forEach((el) => el.remove());
 	}
 
@@ -152,6 +138,22 @@ export default class MoreToolsPlugin extends Plugin {
 		}
 		const cm = this.cmOf(view);
 		if (cm) this.fold.toggle(cm);
+	}
+
+	/** Earlier versions could switch the reading view off; put Obsidian's own defaults back. */
+	private restoreViewDefaults() {
+		const saved = this.settings.savedViewConfig;
+		const vault = this.app.vault as unknown as { setConfig?: (key: string, value: unknown) => void };
+		if (saved && typeof vault.setConfig === "function") {
+			vault.setConfig("defaultViewMode", saved.defaultViewMode ?? "source");
+			vault.setConfig("livePreview", saved.livePreview ?? true);
+		}
+		const data = this.settings as unknown as Record<string, unknown>;
+		if ("savedViewConfig" in data || "singleView" in data) {
+			delete data.savedViewConfig;
+			delete data.singleView;
+			this.saveSoon();
+		}
 	}
 
 	foldedLevel(path: string): Level | null {
@@ -218,17 +220,6 @@ class MoreToolsSettingTab extends PluginSettingTab {
 	display() {
 		const { containerEl } = this;
 		containerEl.empty();
-		new Setting(containerEl)
-			.setName("阅读和编辑用同一个视图")
-			.setDesc("笔记总在实时预览里打开，关掉阅读视图，排版不会在两种视图之间跳。")
-			.addToggle((t) =>
-				t.setValue(this.plugin.settings.singleView).onChange((v) => {
-					this.plugin.settings.singleView = v;
-					this.plugin.singleView.setEnabled(v);
-					this.plugin.saveSoon();
-				}),
-			);
-
 		new Setting(containerEl)
 			.setName("Psyche 排版")
 			.setDesc("字体、字号、行距和段距照 psyche.co 的文章页。")
