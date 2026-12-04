@@ -329,7 +329,9 @@ export class IosUi extends Component {
       for (const k of ['paddingInlineStart', 'marginInlineStart', 'borderInlineStart']) ghost.style[k] = cs[k];
       ghost.style.height = from + 'px';
       kids.after(ghost);
-      const hide = kids.animate([{ height: '0px', padding: '0px', margin: '0px', visibility: 'hidden' }, { height: '0px', padding: '0px', margin: '0px', visibility: 'hidden' }], { duration: DUR + 100 });
+      // Obsidian 收起途中还会给它撑一个最小高度（文件列表预留位置），一并压成 0，不然它会把影子挤下去
+      const gone = { height: '0px', minHeight: '0px', maxHeight: '0px', padding: '0px', margin: '0px', border: '0px', overflow: 'hidden', visibility: 'hidden' };
+      const hide = kids.animate([gone, gone], { duration: DUR + 100 });
       const box = folder.closest('.nav-files-container');
       const shift = box ? box.scrollTop - Math.max(0, box.scrollHeight - from - box.clientHeight) : 0;
       const s = play(folder, ghost, from, 0, from, DUR, () => ghost.remove(), shift);
