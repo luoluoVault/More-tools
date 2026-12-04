@@ -10,7 +10,7 @@ Notes take the typography of psyche.co articles, measured from the site: on phon
 
 Merged in from the bounce-scroll plugin, on by default (Settings → More Tools → 更好的页面):
 
-- On phones: iOS-style bounce at the edges of every scrolling list and note; swipe a file right to pin it to the top of its folder (it slides up on a spring as the others make way), left for 更多 / 删除; liquid-glass floating buttons and navigation bar; menus from the top and bottom buttons grow out of the button as liquid glass and shrink back into it; frosted bottom sheets; a line under the note title with the time it was changed, its length and its folder (tap the folder to move the note); folder cards with note counts, long folders showing the first 8 notes; the file list switcher and a settings button moved to the top and bottom of the sidebar; tap the header to scroll to the top; a thin scrollbar that shows only while scrolling; the navigation bar ignores taps on its blank space.
+- On phones: iOS-style bounce at the edges of every scrolling list and note; swipe a file right to pin it to the top of its folder (it slides up on a spring as the others make way), left for 更多 / 删除 (a deleted row slides off and closes up); liquid-glass floating buttons and navigation bar; menus from the top and bottom buttons grow out of the button as liquid glass and shrink back into it; frosted bottom sheets; a line under the note title with the time it was changed, its length and its folder (tap the folder to move the note); folder cards with note counts, long folders showing the first 8 notes, opening and closing smoothly; the file list switcher and a settings button moved to the top and bottom of the sidebar; tap the header to scroll to the top; a thin scrollbar that shows only while scrolling; the navigation bar ignores taps on its blank space.
 - Everywhere: tables, checkboxes, quotes, callouts, code, tags, highlights and properties restyled; frosted menus and command palette on desktop; 「挑几段发给 AI」 (in the file menu and the command palette) picks sections by heading and copies them, and the editor menu copies the section the cursor is in.
 - Fonts: put .ttf / .otf / .woff files in `.obsidian/plugins/more-tools/fonts/` (fonts still in the old plugin's folder are used until then).
 - 「体检」 checks which parts of Obsidian's interface the effects rely on; it runs once by itself after Obsidian updates.
@@ -32,7 +32,7 @@ The model (DeepSeek by default) only answers with sentence numbers, so every wor
 
 - Click into a folded paragraph to open it: the sentences that were not picked show faintly, and you can edit anything.
 - Switch levels with the bar, Ctrl/⌘ + scroll, a two-finger pinch, or the 「折叠到…」 commands (bindable to hotkeys).
-- On a level change the lines glide to their new place on a spring and text that appears fades in, so you can see what folded away.
+- Nothing jumps: when text is hidden or shown (a level change, clicking into a paragraph, the AI's picks arriving, 自测) the lines glide to their new place on a spring and an opened paragraph unrolls downwards; the level pill slides between levels and the bar slides in.
 - Each note remembers whether it was folded and at which level.
 - 自测 (at 骨架): paragraphs show in full; think of the point, then click into the paragraph to see which sentence was picked.
 - Settings → More Tools: DeepSeek API key, model, endpoint.

@@ -15,6 +15,9 @@ const OMEGA = 1 / (30 * Math.E);
 const MAX_PEAK = 120;                   // 冲出去最多 120px
 // 苹果的弹簧（时长 0.45s、回弹 0.2）换算成的曲线：菜单展开、置顶挪行都用它
 const SPRING = 'linear(0, 0.0193, 0.0686, 0.1377, 0.2184, 0.3046, 0.3917, 0.4762, 0.5559, 0.6291, 0.6951, 0.7536, 0.8045, 0.8481, 0.8850, 0.9156, 0.9406, 0.9608, 0.9767, 0.9889, 0.9981, 1.0048, 1.0095, 1.0124, 1.0141, 1.0149, 1.0148, 1.0143, 1.0134, 1.0122, 1.0110, 1.0097, 1.0084, 1.0072, 1.0060, 1.0050, 1.0041, 1.0032, 1.0025, 1.0020, 1)';
+// 不回弹的那条（菜单里的内容用的）：给会变高变矮的东西用
+const SMOOTH = 'linear(0, 0.0207, 0.0713, 0.1392, 0.2158, 0.2951, 0.3732, 0.4476, 0.5167, 0.5797, 0.6365, 0.6871, 0.7317, 0.7707, 0.8047, 0.8341, 0.8595, 0.8812, 0.8998, 0.9156, 0.9291, 0.9405, 0.9501, 0.9583, 0.9651, 0.9709, 0.9757, 0.9798, 0.9832, 0.9860, 0.9884, 0.9903, 0.9920, 0.9934, 0.9945, 0.9954, 0.9962, 0.9969, 0.9974, 0.9979, 1)';
+const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const rubber = (x, d) => Math.sign(x) * (1 - 1 / (Math.abs(x) * C / d + 1)) * d;
 
 const springs = new WeakMap();          // 每个滚动层上正在跑的弹簧
@@ -274,8 +277,17 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
           row.className = 'ios-show-all-row';
           row.addEventListener('click', (e) => {
             e.stopPropagation(); e.preventDefault();
+            // 展开/收起不是一下子跳：这一组的高度从原来的慢慢变到新的
+            const kids = folder.querySelector(':scope > .tree-item-children');
+            const h0 = kids ? kids.offsetHeight : 0;
             if (showAll.has(path)) showAll.delete(path); else showAll.add(path);
             fold();
+            const h1 = kids ? kids.offsetHeight : 0;
+            if (kids && h0 !== h1 && !reduceMotion()) {
+              kids.style.overflow = 'hidden';
+              const a = kids.animate([{ height: h0 + 'px' }, { height: h1 + 'px' }], { duration: 440, easing: SMOOTH });
+              a.onfinish = a.oncancel = () => { kids.style.overflow = ''; };
+            }
           });
           folder.appendChild(row);
         }
@@ -1177,7 +1189,7 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
       const rows = box ? [...box.children].filter((c) => c.classList.contains('tree-item') && c.getClientRects().length) : [];
       const before = new Map(rows.map((r) => [r, r.getBoundingClientRect().top]));
       applyPins();
-      if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      if (reduceMotion()) return;
       for (const r of rows) {
         if (!r.getClientRects().length) continue;
         const dy = before.get(r) - r.getBoundingClientRect().top;
@@ -1250,12 +1262,26 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
           m.showAtPosition({ x: r.left, y: r.bottom });
         });
         btn('mod-del', '删除', 'trash-2', async () => {
-          closeOpen(false);
-          if (!(file instanceof TFile)) return;
+          if (!(file instanceof TFile)) { closeOpen(false); return; }
+          // 像 iOS：这一行往左滑出去、红色「删除」铺满整行，接着这一行收起来，下面的行补上
+          const item = o.item;
+          let gone = null;
+          if (reduceMotion()) closeOpen(false);
+          else {
+            if (openSw === o) openSw = null;
+            o.actions.classList.add('is-deleting');
+            slide(o, -item.offsetWidth, true);
+            item.style.overflow = 'hidden';
+            gone = item.animate([{ height: item.offsetHeight + 'px', opacity: 1 }, { height: '0px', opacity: 0 }], { duration: 300, delay: 220, easing: 'cubic-bezier(.3,0,.2,1)', fill: 'forwards' });
+            await gone.finished.catch(() => {});
+          }
           try {
             if (app.fileManager.trashFile) await app.fileManager.trashFile(file); else await app.vault.trash(file, true);
             new Notice('已删除：' + file.basename);
-          } catch (err) { new Notice('删除失败'); }
+          } catch (err) {
+            if (gone) { gone.cancel(); item.style.overflow = ''; slide(o, 0, false); cleanup(o); }
+            new Notice('删除失败');
+          }
         });
       }
       o.item.insertBefore(a, o.item.firstChild);

@@ -189,11 +189,9 @@ export function createFold(host: FoldHost): Fold {
 		if (level === 4 && !fs.hasHeadings) return;
 		if (fs.on && level === fs.level) return;
 		const anchor = Math.min(pinned.get(view) ?? topPos(view), view.state.doc.length);
-		glide(view, () =>
-			view.dispatch({
-				effects: [setFold.of({ on: true, level }), EditorView.scrollIntoView(anchor, { y: "start" })],
-			}),
-		);
+		view.dispatch({
+			effects: [setFold.of({ on: true, level }), EditorView.scrollIntoView(anchor, { y: "start" })],
+		});
 		pinned.set(view, anchor);
 		ownScrollUntil.set(view, Date.now() + 250);
 	};
@@ -204,6 +202,8 @@ export function createFold(host: FoldHost): Fold {
 		const dom = createDiv({ cls: "mt-panel" });
 		const bar = dom.createDiv({ cls: "mt-bar" });
 		const seg = bar.createDiv({ cls: "mt-seg" });
+		// The white pill behind the current level slides from one level to the next.
+		const thumb = seg.createDiv({ cls: "mt-seg-thumb" });
 		const segEls = LEVELS.map((name, i) => {
 			const el = seg.createEl("button", { text: name, cls: "mt-seg-btn" });
 			el.addEventListener("click", () => changeLevel(view, (i + 1) as Level));
@@ -217,14 +217,33 @@ export function createFold(host: FoldHost): Fold {
 		dom.addEventListener("mousedown", (e) => e.preventDefault());
 
 		let shownStatus: Status | null | undefined;
+		let thumbLevel = 0;
+		const placeThumb = (level: number, animate: boolean) => {
+			const el = segEls[level - 1];
+			if (!el || !el.offsetWidth) return;
+			thumb.toggleClass("is-moving", animate);
+			thumb.style.width = `${el.offsetWidth}px`;
+			thumb.style.transform = `translateX(${el.offsetLeft - 2}px)`;
+			thumbLevel = level;
+		};
 		const render = () => {
 			const fs = view.state.field(field);
 			segEls.forEach((el, i) => {
 				el.toggleClass("is-active", i + 1 === fs.level);
 				el.toggleClass("is-disabled", i === 3 && !fs.hasHeadings);
 			});
-			quizEl.toggle(fs.level === 3);
+			// 自测 comes and goes at 骨架; the level buttons slide aside for it instead of jumping.
+			const showQuiz = fs.level === 3;
+			if (showQuiz !== (quizEl.style.display !== "none")) {
+				const x0 = seg.getBoundingClientRect().left;
+				quizEl.toggle(showQuiz);
+				const dx = x0 - seg.getBoundingClientRect().left;
+				if (dx && !reduceMotion()) seg.animate([{ transform: `translateX(${dx}px)` }, { transform: "none" }], { duration: 420, easing: SPRING });
+				if (showQuiz && !reduceMotion())
+					quizEl.animate([{ opacity: 0, transform: "scale(.8)" }, { opacity: 1, transform: "none" }], { duration: 360, easing: SPRING });
+			}
 			quizEl.toggleClass("is-active", fs.quiz);
+			if (fs.level !== thumbLevel) placeThumb(fs.level, thumbLevel !== 0 && !reduceMotion());
 			progress.toggleClass("is-active", fs.loading);
 			if (fs.status !== shownStatus) {
 				shownStatus = fs.status;
@@ -237,7 +256,17 @@ export function createFold(host: FoldHost): Fold {
 			}
 		};
 		render();
-		return { dom, top: true, update: render };
+		return {
+			dom,
+			top: true,
+			update: render,
+			mount() {
+				placeThumb(view.state.field(field).level, false);
+				// The bar slides down into place rather than appearing.
+				if (!reduceMotion())
+					dom.animate([{ transform: "translateY(-100%)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 380, easing: SMOOTH });
+			},
+		};
 	}
 
 	// ---------- per-note state, fetching picks, gestures ----------
@@ -261,6 +290,9 @@ export function createFold(host: FoldHost): Fold {
 		update(u: ViewUpdate) {
 			const before = u.startState.field(field);
 			const fs = u.state.field(field);
+			// Text was hidden or shown (a level, a paragraph opened by the cursor, the AI's picks,
+			// 自测): the lines glide to their new place. Typing is left alone.
+			if (!u.docChanged && (before.on !== fs.on || !sameRanges(before.hidden, fs.hidden))) glideFrom(this.view);
 			this.syncFile();
 			if (u.docChanged) pinned.delete(this.view);
 			if (this.path && (before.on !== fs.on || before.level !== fs.level)) {
@@ -394,7 +426,7 @@ export function createFold(host: FoldHost): Fold {
 			const fs = view.state.field(field, false);
 			if (!fs) return;
 			if (fs.on) {
-				glide(view, () => view.dispatch({ effects: setFold.of({ on: false }) }));
+				view.dispatch({ effects: setFold.of({ on: false }) });
 				return;
 			}
 			view.dispatch({ effects: setFold.of({ on: true }) });
@@ -412,6 +444,24 @@ export function createFold(host: FoldHost): Fold {
 const SPRING =
 	"linear(0, 0.0193, 0.0686, 0.1377, 0.2184, 0.3046, 0.3917, 0.4762, 0.5559, 0.6291, 0.6951, 0.7536, 0.8045, 0.8481, 0.8850, 0.9156, 0.9406, 0.9608, 0.9767, 0.9889, 0.9981, 1.0048, 1.0095, 1.0124, 1.0141, 1.0149, 1.0148, 1.0143, 1.0134, 1.0122, 1.0110, 1.0097, 1.0084, 1.0072, 1.0060, 1.0050, 1.0041, 1.0032, 1.0025, 1.0020, 1)";
 
+/** The settling curve of the phone menus' contents: no overshoot, for things that grow. */
+const SMOOTH =
+	"linear(0, 0.0207, 0.0713, 0.1392, 0.2158, 0.2951, 0.3732, 0.4476, 0.5167, 0.5797, 0.6365, 0.6871, 0.7317, 0.7707, 0.8047, 0.8341, 0.8595, 0.8812, 0.8998, 0.9156, 0.9291, 0.9405, 0.9501, 0.9583, 0.9651, 0.9709, 0.9757, 0.9798, 0.9832, 0.9860, 0.9884, 0.9903, 0.9920, 0.9934, 0.9945, 0.9954, 0.9962, 0.9969, 0.9974, 0.9979, 1)";
+
+const reduceMotion = () => !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+
+function sameRanges(a: DecorationSet, b: DecorationSet): boolean {
+	if (a === b) return true;
+	const ia = a.iter();
+	const ib = b.iter();
+	for (;;) {
+		if (ia.value === null || ib.value === null) return ia.value === ib.value;
+		if (ia.from !== ib.from || ia.to !== ib.to) return false;
+		ia.next();
+		ib.next();
+	}
+}
+
 function linesOf(view: EditorView): Map<number, HTMLElement> {
 	const out = new Map<number, HTMLElement>();
 	for (const el of Array.from(view.contentDOM.children)) {
@@ -426,38 +476,43 @@ function linesOf(view: EditorView): Map<number, HTMLElement> {
 }
 
 /**
- * Runs a change that hides or shows text, then moves every line from where it was to
- * where it is now. The text itself does not change, so a line is known by where it starts.
- * Lines that grew or shrank fade up; lines that were not on screen before fade in.
+ * Called while the editor still shows the old text: notes where every line is, then, once
+ * CodeMirror has drawn and scrolled, moves each line from its old place to its new one. The
+ * text itself has not changed, so a line is known by where it starts. A paragraph that grew
+ * unrolls downwards in step with the lines below it; lines that were off screen fade in.
  */
-function glide(view: EditorView, change: () => void) {
-	if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
-		change();
-		return;
-	}
+function glideFrom(view: EditorView) {
+	if (reduceMotion()) return;
 	const before = new Map<number, { top: number; height: number }>();
 	for (const [pos, el] of linesOf(view)) {
 		const r = el.getBoundingClientRect();
 		before.set(pos, { top: r.top, height: r.height });
 	}
-	change();
-	// CodeMirror draws and scrolls in its own frame callback, which was asked for first;
-	// this one runs right after it, before anything is painted.
-	requestAnimationFrame(() => {
-		const box = view.scrollDOM.getBoundingClientRect();
-		for (const [pos, el] of linesOf(view)) {
-			const r = el.getBoundingClientRect();
-			if (r.bottom < box.top - 40 || r.top > box.bottom + 40) continue;
-			const old = before.get(pos);
-			if (!old) {
-				el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, easing: "ease-out" });
-				continue;
+	if (before.size === 0) return;
+	// CodeMirror asks for its drawing frame at the end of this update; asking after it makes
+	// this run in the same frame, after the new text is laid out and before it is painted.
+	queueMicrotask(() =>
+		requestAnimationFrame(() => {
+			const box = view.scrollDOM.getBoundingClientRect();
+			for (const [pos, el] of linesOf(view)) {
+				const r = el.getBoundingClientRect();
+				if (r.bottom < box.top - 40 || r.top > box.bottom + 40) continue;
+				const old = before.get(pos);
+				if (!old) {
+					el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, easing: "ease-out" });
+					continue;
+				}
+				const dy = Math.max(-box.height, Math.min(box.height, old.top - r.top));
+				const grew = r.height - old.height;
+				const frames: Keyframe[] = [{ transform: `translateY(${dy}px)` }, { transform: "none" }];
+				if (grew > 2) {
+					frames[0].clipPath = `inset(0 0 ${Math.round(grew)}px 0)`;
+					frames[1].clipPath = "inset(0 0 0 0)";
+				}
+				if (Math.abs(dy) > 1 || grew > 2) el.animate(frames, { duration: 520, easing: SPRING });
 			}
-			const dy = Math.max(-box.height, Math.min(box.height, old.top - r.top));
-			if (Math.abs(dy) > 1) el.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }], { duration: 520, easing: SPRING });
-			if (Math.abs(old.height - r.height) > 2) el.animate([{ opacity: 0.4 }, { opacity: 1 }], { duration: 320, easing: "ease-out" });
-		}
-	});
+		}),
+	);
 }
 
 const dist = (t: TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);

@@ -21,6 +21,7 @@
 }
 
 .mt-seg {
+	position: relative;
 	display: flex;
 	padding: 2px;
 	border-radius: 8px;
@@ -41,10 +42,36 @@
 	cursor: pointer;
 }
 
-.mt-seg-btn.is-active {
+/* The white pill behind the current level; it slides over when the level changes. */
+.mt-seg-thumb {
+	position: absolute;
+	top: 2px;
+	bottom: 2px;
+	left: 2px;
+	border-radius: 6px;
 	background: var(--background-primary);
+	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+	pointer-events: none;
+}
+
+.mt-seg-thumb.is-moving {
+	transition:
+		transform 0.45s linear(0, 0.0193, 0.0686, 0.1377, 0.2184, 0.3046, 0.3917, 0.4762, 0.5559, 0.6291, 0.6951, 0.7536, 0.8045, 0.8481, 0.8850, 0.9156, 0.9406, 0.9608, 0.9767, 0.9889, 0.9981, 1.0048, 1.0095, 1.0124, 1.0141, 1.0149, 1.0148, 1.0143, 1.0134, 1.0122, 1.0110, 1.0097, 1.0084, 1.0072, 1.0060, 1.0050, 1.0041, 1.0032, 1.0025, 1.0020, 1),
+		width 0.45s linear(0, 0.0193, 0.0686, 0.1377, 0.2184, 0.3046, 0.3917, 0.4762, 0.5559, 0.6291, 0.6951, 0.7536, 0.8045, 0.8481, 0.8850, 0.9156, 0.9406, 0.9608, 0.9767, 0.9889, 0.9981, 1.0048, 1.0095, 1.0124, 1.0141, 1.0149, 1.0148, 1.0143, 1.0134, 1.0122, 1.0110, 1.0097, 1.0084, 1.0072, 1.0060, 1.0050, 1.0041, 1.0032, 1.0025, 1.0020, 1);
+}
+
+.mt-seg-btn {
+	position: relative;
+	z-index: 1;
+	transition: color 0.25s ease, opacity 0.25s ease;
+}
+
+.mt-quiz-btn {
+	transition: color 0.25s ease;
+}
+
+.mt-seg-btn.is-active {
 	color: var(--text-normal);
-	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12) !important;
 }
 
 .mt-seg-btn.is-disabled {
@@ -66,7 +93,17 @@
 	overflow: hidden;
 }
 
-.mt-progress.is-active::after {
+.mt-progress {
+	opacity: 0;
+	transition: opacity 0.3s ease;
+}
+
+.mt-progress.is-active {
+	opacity: 1;
+}
+
+/* Always running, so the line fades out instead of vanishing when the picks arrive. */
+.mt-progress::after {
 	content: "";
 	position: absolute;
 	width: 30%;
@@ -94,6 +131,16 @@
 	font-size: var(--font-ui-small);
 }
 
+.mt-status > * {
+	animation: mt-fade-in 0.3s ease-out;
+}
+
+@keyframes mt-fade-in {
+	from {
+		opacity: 0;
+	}
+}
+
 .mt-status:not(:empty) {
 	padding-top: 4px;
 	padding-bottom: 4px;
@@ -114,6 +161,14 @@
 /* Paragraphs still waiting for the AI. */
 .mt-pending {
 	opacity: 0.4;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.mt-seg-thumb.is-moving,
+	.mt-status > * {
+		transition: none;
+		animation: none;
+	}
 }
 
 /* ========== 更好的页面 (Settings → More Tools): phone interface and note styling ==========
@@ -141,6 +196,9 @@ body.bounce-on .workspace-drawer-inner > .workspace-drawer-header { order: -1; m
 .ios-swipe-btn.mod-pin  { background-color: #FF9F0A !important; }
 .ios-swipe-btn.mod-del  { background-color: #FF453A !important; }
 .ios-swipe-btn.mod-more { background-color: #636366 !important; }
+/* 删除时只有红色那一块铺满整行，「更多」收起来 */
+.ios-swipe-actions.is-deleting .ios-swipe-btn.mod-more { flex: 0 0 0; }
+.ios-swipe-btn { transition: flex-grow 300ms cubic-bezier(.25,1,.5,1), flex-basis 300ms cubic-bezier(.25,1,.5,1), filter 80ms; }
 .theme-light .ios-swipe-btn.mod-pin  { background-color: #FF9500 !important; }
 .theme-light .ios-swipe-btn.mod-del  { background-color: #FF3B30 !important; }
 .theme-light .ios-swipe-btn.mod-more { background-color: #8E8E93 !important; }
