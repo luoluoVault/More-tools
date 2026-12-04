@@ -343,11 +343,41 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
     const slideFor = (n) => (card && card.contains(n) && card !== n ? inner : outer);
     const slide = (n) => { const fn = slideFor(n); return [{ transform: `translateY(${fn(a)}px)` }, { transform: `translateY(${fn(b)}px)` }]; };
     const moved = new Set();
+    // 有的手机上裁切（clip-path）不生效：还没露出来的那一段上面再盖一块跟背景同色的幕布，幕布的上沿就是这一组的下沿，
+    // 跟下面的行一起走；下面的行叠在幕布上面，这一组藏在幕布下面。只用位移，哪里都能用
+    const behind = (() => {
+      const layers = [];
+      for (let n = kids.parentElement; n; n = n.parentElement) {
+        const m = /rgba?\(([^)]+)\)/.exec(getComputedStyle(n).backgroundColor || '');
+        if (!m) continue;
+        const [r, g, bl, al = 1] = m[1].split(',').map((x) => parseFloat(x));
+        if (al <= 0) continue;
+        layers.push([r, g, bl, al]);
+        if (al >= 1) break;
+      }
+      if (!layers.length || layers[layers.length - 1][3] < 1) layers.push([255, 255, 255, 1]);
+      let [r, g, bl] = layers[layers.length - 1];
+      for (let i = layers.length - 2; i >= 0; i--) { const [r2, g2, b2, a2] = layers[i]; r = r2 * a2 + r * (1 - a2); g = g2 * a2 + g * (1 - a2); bl = b2 * a2 + bl * (1 - a2); }
+      return `rgb(${Math.round(r)}, ${Math.round(g)}, ${Math.round(bl)})`;
+    })();
+    const curtain = document.createElement('div');
+    curtain.className = 'ios-folder-curtain';
+    // 有卡片就放在卡片里（卡片外面的空隙不盖），卡片本身 overflow:hidden，幕布不会伸出去
+    const host = card || box;
+    const hostPos = host.style.position;
+    if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
+    const hr = host.getBoundingClientRect(), kr = kids.getBoundingClientRect();
+    Object.assign(curtain.style, { position: 'absolute', left: kr.left - hr.left - host.clientLeft + host.scrollLeft + 'px', width: kr.width + 'px', top: kr.top - hr.top - host.clientTop + host.scrollTop + H + 'px', height: H + 'px', background: behind, zIndex: '1', pointerEvents: 'none' });
+    host.appendChild(curtain);
+    const drop = () => { curtain.remove(); host.style.position = hostPos; };
+    const lift = (n) => { if (n instanceof HTMLElement && !n.style.zIndex) { n.style.position = n.style.position || 'relative'; n.style.zIndex = '2'; n.dataset.iosLift = '1'; } };
+    const unlift = () => box.querySelectorAll('[data-ios-lift]').forEach((n) => { n.style.zIndex = ''; if (n.style.position === 'relative') n.style.position = ''; delete n.dataset.iosLift; });
+    anims.push(curtain.animate([{ transform: `translateY(${inner(a)}px)` }, { transform: `translateY(${inner(b)}px)` }], opt));
     const limit = box.getBoundingClientRect().bottom + 500;
     for (let n = kids; n && n.parentElement && n !== box && n.parentElement !== box; n = n.parentElement) {
       for (let s = n.nextElementSibling; s; s = s.nextElementSibling) {
         if (s.getBoundingClientRect().top > limit) break;
-        moved.add(s); anims.push(s.animate(slide(s), opt));
+        moved.add(s); lift(s); anims.push(s.animate(slide(s), opt));
       }
     }
     if (card) {
@@ -358,7 +388,7 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
     const page = box.firstElementChild;
     if (closing && page) {
       const c = box.scrollTop - Math.max(0, box.scrollHeight - (H + X) - box.clientHeight);
-      if (c > 0.5) anims.push(page.animate([{ transform: 'none' }, { transform: `translateY(${c}px)` }], opt));
+      if (c > 0.5) { anims.push(page.animate([{ transform: 'none' }, { transform: `translateY(${c}px)` }], opt)); anims.push(curtain.animate([{ transform: 'none' }, { transform: `translateY(${c}px)` }], { ...opt, composite: 'add' })); }
     }
     // 动画中文件列表在下面补画的行：接上同样的进度一起走
     const mo = new MutationObserver((rs) => {
@@ -368,7 +398,7 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
         let p = n.parentElement, inside = false;
         for (; p && p !== box; p = p.parentElement) if (moved.has(p)) { inside = true; break; }
         if (inside) continue;
-        moved.add(n);
+        moved.add(n); lift(n);
         const an = n.animate(slide(n), opt);
         if (anims[0].startTime !== null) an.startTime = anims[0].startTime; else an.currentTime = anims[0].currentTime;
         anims.push(an);
@@ -380,13 +410,14 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
     const s = {
       item,
       visible: () => (kids.isConnected ? H - (parseFloat((/inset\(\s*[-\d.]+px\s+[-\d.]+px\s+([-\d.]+)px/.exec(getComputedStyle(kids).clipPath || '') || [])[1]) || 0) : 0),
-      stop: () => { this.folderStates.delete(s); mo.disconnect(); anims.forEach((x) => x.cancel()); this.folderBusy.delete(el); settle(); },
+      stop: () => { this.folderStates.delete(s); mo.disconnect(); anims.forEach((x) => x.cancel()); drop(); unlift(); this.folderBusy.delete(el); settle(); },
       end: () => {
         if (!this.folderStates.has(s)) return;
         this.folderStates.delete(s); mo.disconnect();
         const title = el.querySelector(':scope > .nav-folder-title');
         const t0 = title ? title.getBoundingClientRect().top : 0;
         anims.forEach((x) => x.cancel());
+        drop(); unlift();
         this.folderBusy.delete(el);
         done();
         // 收完和预计的差一点（比如滚动位置被拉回的多少不一样）：从差的地方慢慢落到位
