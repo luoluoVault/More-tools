@@ -13,6 +13,8 @@ import { Component, Platform, Menu, Notice, TFile, setIcon, Modal, apiVersion } 
 const C = 0.55;
 const OMEGA = 1 / (30 * Math.E);
 const MAX_PEAK = 120;                   // 冲出去最多 120px
+// 苹果的弹簧（时长 0.45s、回弹 0.2）换算成的曲线：菜单展开、置顶挪行都用它
+const SPRING = 'linear(0, 0.0193, 0.0686, 0.1377, 0.2184, 0.3046, 0.3917, 0.4762, 0.5559, 0.6291, 0.6951, 0.7536, 0.8045, 0.8481, 0.8850, 0.9156, 0.9406, 0.9608, 0.9767, 0.9889, 0.9981, 1.0048, 1.0095, 1.0124, 1.0141, 1.0149, 1.0148, 1.0143, 1.0134, 1.0122, 1.0110, 1.0097, 1.0084, 1.0072, 1.0060, 1.0050, 1.0041, 1.0032, 1.0025, 1.0020, 1)';
 const rubber = (x, d) => Math.sign(x) * (1 - 1 / (Math.abs(x) * C / d + 1)) * d;
 
 const springs = new WeakMap();          // 每个滚动层上正在跑的弹簧
@@ -475,8 +477,6 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
       menu.style.setProperty('--dy', dy + 'px');
       menu.dataset.dx = dx; menu.dataset.dy = dy;
       menu.style.setProperty('--pop-origin', '50% 50%');
-      // 动画期间不开实时磨砂（太吃性能），停稳后再打开
-      setTimeout(() => menu.classList.add('ios-pop-settled'), 650);
       // 按钮「变成」了菜单：菜单开着时，原来那颗按钮先藏起来，菜单没了再回来
       // 录屏里消失的是「…」所在的整条按钮胶囊，不只是那一颗按钮
       let btn = last.el;
@@ -1158,6 +1158,37 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
         if (it.parentElement) it.parentElement.classList.add('ios-pin-box');
       }
     };
+    // 置顶/取消置顶：这一行滑到新位置，别的行跟着让位（先记下每行在哪，换完顺序再从旧位置弹到新位置）
+    // 从这一层往外，把半透明的底色一层层叠上去，直到碰到不透明的那层
+    const solidBg = (el) => {
+      const layers = [];
+      for (; el && el !== document.documentElement; el = el.parentElement) {
+        const c = getComputedStyle(el).backgroundColor;
+        const m = c.match(/rgba?\(([^)]+)\)/);
+        const a = m ? (m[1].split(/[\s,\/]+/).filter(Boolean).map(parseFloat)[3] ?? 1) : 0;
+        if (a <= 0) continue;
+        if (a >= 0.99) return [...layers.map((x) => `linear-gradient(${x}, ${x})`), c].join(', ');
+        layers.push(c);
+      }
+      return [...layers.map((x) => `linear-gradient(${x}, ${x})`), 'var(--background-primary)'].join(', ');
+    };
+    const movePins = (item) => {
+      const box = item && item.parentElement;
+      const rows = box ? [...box.children].filter((c) => c.classList.contains('tree-item') && c.getClientRects().length) : [];
+      const before = new Map(rows.map((r) => [r, r.getBoundingClientRect().top]));
+      applyPins();
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      for (const r of rows) {
+        if (!r.getClientRects().length) continue;
+        const dy = before.get(r) - r.getBoundingClientRect().top;
+        if (Math.abs(dy) < 1) continue;
+        const mine = r === item;
+        // 被挪的那一行从别的行上面滑过去：垫一层和卡片看起来一样的实心底，免得两行字叠在一起
+        if (mine) { r.style.position = 'relative'; r.style.zIndex = '2'; r.style.background = solidBg(r.parentElement); }
+        const a = r.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: mine ? 560 : 500, easing: SPRING });
+        if (mine) a.onfinish = a.oncancel = () => { r.style.zIndex = ''; r.style.position = ''; r.style.background = ''; };
+      }
+    };
     let pt = 0;
     const mo = new MutationObserver((rs) => { if (!pinned.size || rs.every(iosIgnorable)) return; clearTimeout(pt); pt = setTimeout(applyPins, 200); });
     mo.observe(document.body, { childList: true, subtree: true });
@@ -1207,7 +1238,7 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
         btn('mod-pin', o.pinned ? '取消置顶' : '置顶', o.pinned ? 'pin-off' : 'pin', () => {
           const p = o.title.dataset.path;
           pinned.has(p) ? pinned.delete(p) : pinned.add(p);
-          savePins(); closeOpen(); setTimeout(applyPins, 340);
+          savePins(); closeOpen(); setTimeout(() => movePins(o.item), 360);
         });
       } else {
         btn('mod-more', '更多', 'more-horizontal', (b) => {

@@ -189,9 +189,11 @@ export function createFold(host: FoldHost): Fold {
 		if (level === 4 && !fs.hasHeadings) return;
 		if (fs.on && level === fs.level) return;
 		const anchor = Math.min(pinned.get(view) ?? topPos(view), view.state.doc.length);
-		view.dispatch({
-			effects: [setFold.of({ on: true, level }), EditorView.scrollIntoView(anchor, { y: "start" })],
-		});
+		glide(view, () =>
+			view.dispatch({
+				effects: [setFold.of({ on: true, level }), EditorView.scrollIntoView(anchor, { y: "start" })],
+			}),
+		);
 		pinned.set(view, anchor);
 		ownScrollUntil.set(view, Date.now() + 250);
 	};
@@ -392,7 +394,7 @@ export function createFold(host: FoldHost): Fold {
 			const fs = view.state.field(field, false);
 			if (!fs) return;
 			if (fs.on) {
-				view.dispatch({ effects: setFold.of({ on: false }) });
+				glide(view, () => view.dispatch({ effects: setFold.of({ on: false }) }));
 				return;
 			}
 			view.dispatch({ effects: setFold.of({ on: true }) });
@@ -402,6 +404,60 @@ export function createFold(host: FoldHost): Fold {
 		},
 		setLevel: changeLevel,
 	};
+}
+
+// ---------- lines glide to their new place when the level changes ----------
+
+/** Apple's spring (0.45s, bounce 0.2) as a curve; the same one the phone menus use. */
+const SPRING =
+	"linear(0, 0.0193, 0.0686, 0.1377, 0.2184, 0.3046, 0.3917, 0.4762, 0.5559, 0.6291, 0.6951, 0.7536, 0.8045, 0.8481, 0.8850, 0.9156, 0.9406, 0.9608, 0.9767, 0.9889, 0.9981, 1.0048, 1.0095, 1.0124, 1.0141, 1.0149, 1.0148, 1.0143, 1.0134, 1.0122, 1.0110, 1.0097, 1.0084, 1.0072, 1.0060, 1.0050, 1.0041, 1.0032, 1.0025, 1.0020, 1)";
+
+function linesOf(view: EditorView): Map<number, HTMLElement> {
+	const out = new Map<number, HTMLElement>();
+	for (const el of Array.from(view.contentDOM.children)) {
+		if (!(el instanceof HTMLElement) || !el.classList.contains("cm-line")) continue;
+		try {
+			out.set(view.posAtDOM(el, 0), el);
+		} catch {
+			// not part of the document view
+		}
+	}
+	return out;
+}
+
+/**
+ * Runs a change that hides or shows text, then moves every line from where it was to
+ * where it is now. The text itself does not change, so a line is known by where it starts.
+ * Lines that grew or shrank fade up; lines that were not on screen before fade in.
+ */
+function glide(view: EditorView, change: () => void) {
+	if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+		change();
+		return;
+	}
+	const before = new Map<number, { top: number; height: number }>();
+	for (const [pos, el] of linesOf(view)) {
+		const r = el.getBoundingClientRect();
+		before.set(pos, { top: r.top, height: r.height });
+	}
+	change();
+	// CodeMirror draws and scrolls in its own frame callback, which was asked for first;
+	// this one runs right after it, before anything is painted.
+	requestAnimationFrame(() => {
+		const box = view.scrollDOM.getBoundingClientRect();
+		for (const [pos, el] of linesOf(view)) {
+			const r = el.getBoundingClientRect();
+			if (r.bottom < box.top - 40 || r.top > box.bottom + 40) continue;
+			const old = before.get(pos);
+			if (!old) {
+				el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, easing: "ease-out" });
+				continue;
+			}
+			const dy = Math.max(-box.height, Math.min(box.height, old.top - r.top));
+			if (Math.abs(dy) > 1) el.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }], { duration: 520, easing: SPRING });
+			if (Math.abs(old.height - r.height) > 2) el.animate([{ opacity: 0.4 }, { opacity: 1 }], { duration: 320, easing: "ease-out" });
+		}
+	});
 }
 
 const dist = (t: TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
