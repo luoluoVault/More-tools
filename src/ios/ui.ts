@@ -199,8 +199,8 @@ export class IosUi extends Component {
    * Obsidian 的文件列表是「看到哪画到哪」，展开后的行可能晚一点才画出来，这段时间里画出来的也照样接上动画。
    */
   setupFolderMotion() {
-    // 像 iOS 的列表展开：这一组的高度从 0 慢慢拉开（下面的行被自然推下去），里面的行跟着淡入；
-    // 收起反过来。所有行都在原来的排版里移动，不叠在一起，所以不会有重影
+    // 像 iOS 的列表展开：这一组的高度从 0 慢慢拉开（下面的行被自然推下去），里面的行一直是实的，只是被慢慢露出来；
+    // 收起反过来。不叠、不半透明，所以不会有重影
     const DUR = 420;
     const live = new WeakMap();            // 文件夹 → 正在跑的 { anims, el }
     const heightOf = (el) => el.getBoundingClientRect().height;
@@ -224,7 +224,6 @@ export class IosUi extends Component {
       const run = (a, b, d) => {
         s.anims.forEach((x) => x.cancel());
         const frames = [{ height: a + 'px' }, { height: b + 'px' }];
-        if (fade) { frames[0].opacity = 0; frames[1].opacity = 1; fade = false; }
         const an = kids.animate(frames, { duration: d, easing: SMOOTH });
         an.onfinish = () => { if (live.get(folder) === s) { kids.classList.remove('ios-opening'); live.delete(folder); } };
         s.anims = [an];
@@ -244,7 +243,7 @@ export class IosUi extends Component {
     };
     const shrink = (folder, kids, from) => {
       if (from < 1) return;
-      // 真的那一组 Obsidian 马上就拿走；原地放一份影子，占着它的位置，从下往上收起、淡掉
+      // 真的那一组 Obsidian 马上就拿走；原地放一份一模一样的，占着它的位置，从下往上收起
       const ghost = kids.cloneNode(true);
       ghost.querySelectorAll('[data-path]').forEach((n) => n.removeAttribute('data-path'));
       ghost.removeAttribute('style');
@@ -253,7 +252,7 @@ export class IosUi extends Component {
       for (const k of ['paddingInlineStart', 'marginInlineStart', 'borderInlineStart']) ghost.style[k] = cs[k];
       kids.after(ghost);
       const hide = kids.animate([{ height: '0px', padding: '0px', margin: '0px', visibility: 'hidden' }, { height: '0px', padding: '0px', margin: '0px', visibility: 'hidden' }], { duration: DUR });
-      const an = ghost.animate([{ height: from + 'px', opacity: 1 }, { opacity: 0, offset: 0.8 }, { height: '0px', opacity: 0 }], { duration: DUR, easing: SMOOTH, fill: 'forwards' });
+      const an = ghost.animate([{ height: from + 'px' }, { height: '0px' }], { duration: DUR, easing: SMOOTH, fill: 'forwards' });
       const s = { anims: [an, hide], el: ghost, ghost };
       an.onfinish = () => { ghost.remove(); if (live.get(folder) === s) live.delete(folder); };
       live.set(folder, s);
