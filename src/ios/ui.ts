@@ -225,7 +225,8 @@ export class IosUi extends Component {
         layout.set(r, now);
         if (!before && prev !== undefined && Math.abs(prev - now) < 0.5) continue;   // 没挪：让正在跑的接着跑
         if (now + o > view.bottom + 60 || now + o < view.top - 200) continue;
-        const a = rowAnims.get(r);
+        let a = rowAnims.get(r);
+        if (a && a.playState !== 'running') { rowAnims.delete(r); a = null; }   // 早就跑完的不算
         if (from === undefined) {
           // 新露出来的行：一行接一行淡入、往下落一点
           if (!scope || !scope.contains(r) || a) continue;
@@ -253,32 +254,40 @@ export class IosUi extends Component {
       box.appendChild(ghost);
       ghost.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(-6px)' }], { duration: 220, easing: 'cubic-bezier(.3,0,.2,1)', fill: 'forwards' }).onfinish = () => ghost.remove();
     };
-    // Obsidian 要动画时会先把这一组的高度设成「起点」，再在下一刻设「终点」：这里直接把它放到终点
-    const finish = (kids, open) => {
-      for (const k of ['height', 'paddingTop', 'paddingBottom', 'marginTop', 'marginBottom']) kids.style[k] = open ? '' : '0px';
+    // 点文件夹的那一刻（Obsidian 还没动）记下每一行在哪；它展开/收起之后，每一行从记下的位置滑到新位置
+    let pending = null;                     // { folder, before, at }
+    const onTap = (e) => {
+      const title = e.target instanceof Element && e.target.closest('.nav-files-container .nav-folder-title');
+      if (!title || reduceMotion()) return;
+      pending = { folder: title.parentElement, before: snapshot(), at: Date.now() };
+    };
+    // 手指按下和点击都记一次：不管 Obsidian 在哪一步展开，记下的都是它动之前的样子
+    this.registerDomEvent(document, 'pointerdown', onTap, { capture: true });
+    this.registerDomEvent(document, 'click', onTap, { capture: true });
+    const apply = (folder) => {
+      const p = pending; pending = null;
+      if (!p || p.folder !== folder || Date.now() - p.at > 1000) return;
+      const kids = folder.querySelector(':scope > .tree-item-children');
+      const closing = folder.classList.contains('is-collapsed');
+      if (closing) {
+        if (kids && kids.isConnected) { fadeOut(kids); kids.style.height = '0px'; kids.style.overflowY = 'clip'; }
+        scope = null;
+      } else scope = kids;
+      until = Date.now() + 900;
+      glide(p.before);
     };
     const mo = new MutationObserver((rs) => {
-      const later = Date.now() < until;
       let toggled = false, again = false;
       for (const r of rs) {
         const t = r.target;
         if (!(t instanceof Element) || !t.closest('.nav-files-container') || t.closest('.ios-folder-ghost')) continue;
-        if (r.type === 'attributes' && r.attributeName === 'class' && t.classList.contains('nav-folder')) {
-          const was = !!(r.oldValue && /(^|\s)is-collapsed(\s|$)/.test(r.oldValue)), is = t.classList.contains('is-collapsed');
-          if (was === is || reduceMotion()) continue;
-          const kids = t.querySelector(':scope > .tree-item-children');
-          // 只接 Obsidian 本来就要做动画的那种点按；启动时恢复、「全部展开/收起」不动
-          if (!kids || (is ? !kids.style.height : kids.style.height !== '0px')) continue;
-          const before = snapshot();
-          if (is) { fadeOut(kids); finish(kids, false); scope = null; }
-          else { finish(kids, true); scope = kids; before.forEach((_, row) => { if (kids.contains(row)) before.delete(row); }); }
-          until = Date.now() + 900;
-          glide(before);
-          toggled = true;
-        } else if (later && !toggled && !t.closest('.ios-folder-ghost')) again = true;
+        if (pending && r.type === 'attributes' && r.attributeName === 'class' && t === pending.folder) {
+          const was = !!(r.oldValue && /(^|\s)is-collapsed(\s|$)/.test(r.oldValue));
+          if (was !== t.classList.contains('is-collapsed')) { apply(t); toggled = true; }
+        } else if (Date.now() < until) again = true;
       }
       // 展开后文件列表陆续补画出来的行、Obsidian 收尾时改的高度：接着滑，不跳
-      if (again) glide(null);
+      if (again && !toggled) glide(null);
     });
     mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'], attributeOldValue: true });
     this.register(() => { mo.disconnect(); document.querySelectorAll('.ios-folder-ghost').forEach((g) => g.remove()); });
