@@ -318,25 +318,79 @@ export class IosUi extends Component {
       mo.observe(kids, { childList: true, subtree: true });
       setTimeout(() => mo.disconnect(), DUR + 200);
     };
+    // 收起：Obsidian 的文件列表收起途中会多次重排、补行、改预留高度，跟着它动总会对不上。
+    // 所以把收起前的画面原样复制一份盖在列表上，动画只在这份上做；Obsidian 在下面照常收，盖着看不见。收完拿掉，正好是收好的样子
+    let freeze = null;                     // { end }
+    const bgOf = (el) => {
+      for (let n = el; n && n !== document.documentElement; n = n.parentElement) {
+        const c = getComputedStyle(n).backgroundColor;
+        if (c && c !== 'transparent' && !/rgba\([^)]*,\s*0\)$/.test(c)) return c;
+      }
+      return 'var(--background-secondary, #fff)';
+    };
+    const pathTo = (root, el) => { const p = []; for (let n = el; n && n !== root; n = n.parentElement) p.unshift([...n.parentElement.children].indexOf(n)); return p; };
+    const follow = (root, p) => { let n = root; for (const i of p) { n = n && n.children[i]; } return n; };
     const close = (folder, kids, from) => {
-      if (from < 1) return;
-      // 真的那一组 Obsidian 马上就拿走；原地放一份一模一样的占着位置，收完再拿掉
-      const ghost = kids.cloneNode(true);
-      ghost.querySelectorAll('[data-path]').forEach((n) => n.removeAttribute('data-path'));
-      ghost.removeAttribute('style');
-      ghost.className = 'ios-folder-ghost';
-      const cs = getComputedStyle(kids);
-      for (const k of ['paddingInlineStart', 'marginInlineStart', 'borderInlineStart']) ghost.style[k] = cs[k];
-      ghost.style.height = from + 'px';
-      kids.after(ghost);
-      // Obsidian 收起途中还会给它撑一个最小高度（文件列表预留位置），一并压成 0，不然它会把影子挤下去
-      const gone = { height: '0px', minHeight: '0px', maxHeight: '0px', padding: '0px', margin: '0px', border: '0px', overflow: 'hidden', visibility: 'hidden' };
-      const hide = kids.animate([gone, gone], { duration: DUR + 100 });
+      if (freeze) freeze.end();
       const box = folder.closest('.nav-files-container');
-      const shift = box ? box.scrollTop - Math.max(0, box.scrollHeight - from - box.clientHeight) : 0;
-      const s = play(folder, ghost, from, 0, from, DUR, () => ghost.remove(), shift);
-      s.anims.push(hide);
-      s.ghost = ghost;
+      if (!box || from < 1 || !box.parentElement) return;
+      const titlePath = pathTo(box, folder.querySelector(':scope > .nav-folder-title') || folder);
+      const kidsPath = pathTo(box, kids);
+      // 复制一份列表，放在列表正上方，一样大、一样的滚动位置、底色不透明
+      const ov = document.createElement('div');
+      ov.className = 'ios-folder-freeze';
+      Object.assign(ov.style, { position: 'absolute', left: box.offsetLeft + 'px', top: box.offsetTop + 'px', width: box.offsetWidth + 'px', height: box.offsetHeight + 'px', overflow: 'hidden', zIndex: '5', background: bgOf(box) });
+      const bc = box.cloneNode(true);
+      bc.querySelectorAll('[data-path]').forEach((n) => n.removeAttribute('data-path'));
+      Object.assign(bc.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', margin: '0', overflow: 'hidden' });
+      ov.appendChild(bc);
+      if (getComputedStyle(box.parentElement).position === 'static') box.parentElement.style.position = 'relative';
+      box.after(ov);
+      // 位置按屏幕上实际的差值校正一次，跟列表严丝合缝
+      const want = box.getBoundingClientRect(), got = ov.getBoundingClientRect();
+      ov.style.left = parseFloat(ov.style.left) + want.left - got.left + 'px';
+      ov.style.top = parseFloat(ov.style.top) + want.top - got.top + 'px';
+      bc.scrollTop = box.scrollTop;
+      const cf = follow(bc, kidsPath.slice(0, -1)), ck = follow(bc, kidsPath), ct = follow(bc, titlePath);
+      if (!cf || !ck) { ov.remove(); return; }
+      cf.classList.remove('is-collapsed');            // 复制出来的是收起前的样子
+      const opt = { duration: DUR, easing: SMOOTH, fill: 'forwards' };
+      ck.animate([{ clipPath: 'inset(0px 0px 0px 0px)' }, { clipPath: `inset(0px 0px ${from}px 0px)` }], opt);
+      for (const el of below(ck)) el.animate([{ transform: 'none' }, { transform: `translateY(${-from}px)` }], opt);
+      let card = null;
+      for (let n = ck.parentElement; n && n !== bc; n = n.parentElement) {
+        if (!n.classList.contains('nav-folder')) continue;
+        const cs = getComputedStyle(n);
+        if (cs.backgroundColor !== 'rgba(0, 0, 0, 0)' && cs.backgroundColor !== 'transparent' && parseFloat(cs.borderBottomLeftRadius) > 0) card = n;
+      }
+      if (card) { const r = getComputedStyle(card).borderBottomLeftRadius; card.animate([{ clipPath: `inset(0px 0px 0px 0px round ${r})` }, { clipPath: `inset(0px 0px ${from}px 0px round ${r})` }], opt); }
+      // 小三角也在这份上转
+      const svg = ct && ct.querySelector('.collapse-icon svg');
+      if (svg) svg.animate([{ transform: getComputedStyle(svg).transform }, { transform: 'rotate(-90deg)' }], { ...opt, duration: 460 });
+      // 列表滚到靠底：收完会被往回拉多少，这份就跟着同步落下多少
+      const shift = box.scrollTop - Math.max(0, box.scrollHeight - from - box.clientHeight);
+      if (shift > 0.5 && bc.firstElementChild) bc.firstElementChild.animate([{ transform: 'none' }, { transform: `translateY(${shift}px)` }], opt);
+      motionUntil = Math.max(motionUntil, Date.now() + DUR + 400);
+      let done = false;
+      const end = () => {
+        if (done) return; done = true;
+        if (freeze === f) freeze = null;
+        // 拿掉之前对一下：真的列表里这个文件夹和复制品里差多少，差的那点从原处慢慢落到位
+        const tc = ct ? ct.getBoundingClientRect().top : 0;
+        ov.remove();
+        const real = folder.isConnected && folder.querySelector(':scope > .nav-folder-title');
+        const page = box.firstElementChild;
+        if (ct && real && page) {
+          const r = tc - real.getBoundingClientRect().top;
+          if (Math.abs(r) >= 0.5 && Math.abs(r) < box.clientHeight) page.animate([{ transform: `translateY(${r}px)` }, { transform: 'none' }], { duration: 320, easing: SMOOTH, composite: 'add' });
+        }
+      };
+      const f = { end };
+      freeze = f;
+      // 动画中手指一碰就立刻收尾（这一下不会点到下面错位的行）
+      ov.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); end(); }, { capture: true });
+      ov.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); }, { capture: true });
+      setTimeout(end, DUR + 20);
     };
     // 点文件夹的那一刻（Obsidian 还没动）记下这一组露出来多高
     let pending = null;                    // { folder, h, at }
@@ -371,7 +425,7 @@ export class IosUi extends Component {
       }
     });
     mo.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class'], attributeOldValue: true });
-    this.register(() => { mo.disconnect(); document.querySelectorAll('.ios-folder-ghost').forEach((g) => g.remove()); });
+    this.register(() => { mo.disconnect(); if (freeze) freeze.end(); document.querySelectorAll('.ios-folder-ghost, .ios-folder-freeze').forEach((g) => g.remove()); });
     // 「查看全部 / 收起」：多出来的行从上往下露出来；收起时先收，收完再藏起那几行
     this.folderGlide = (change, folder) => {
       const kids = folder.querySelector(':scope > .tree-item-children');
