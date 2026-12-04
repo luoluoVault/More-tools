@@ -196,11 +196,10 @@ body.bounce-on .workspace-drawer-inner > .workspace-drawer-header { order: -1; m
 .ios-swipe-btn.mod-pin  { background-color: #FF9F0A !important; }
 .ios-swipe-btn.mod-del  { background-color: #FF453A !important; }
 .ios-swipe-btn.mod-more { background-color: #636366 !important; }
-/* 文件夹展开/收起：Obsidian 自己那 0.1 秒的过渡关掉，由插件把这一组慢慢拉开/收起；小三角跟着同样的节奏转 */
+/* 文件夹展开/收起：Obsidian 自己那 0.1 秒的过渡关掉，由插件让这一组从上往下露出来/收回去；小三角跟着同样的节奏转 */
 body.bounce-on .nav-files-container .tree-item-children { transition: none !important; }
-/* 打开着的文件夹高度永远随内容（Obsidian 自己那套高度不用）；插件拉开/收起的那一下除外 */
-body.bounce-on .nav-files-container .nav-folder:not(.is-collapsed) > .tree-item-children:not(.ios-opening) { height: auto !important; }
-body.bounce-on .nav-files-container .tree-item-children.ios-opening { overflow: clip !important; }
+/* 打开着的文件夹高度永远随内容（Obsidian 自己那套高度不用） */
+body.bounce-on .nav-files-container .nav-folder:not(.is-collapsed) > .tree-item-children { height: auto !important; }
 body.bounce-on .nav-files-container .ios-folder-ghost { display: flex; flex-direction: column; overflow: clip; pointer-events: none; }
 body.bounce-on .nav-files-container .collapse-icon svg.svg-icon { transition: transform .46s linear(0, 0.0207, 0.0713, 0.1392, 0.2158, 0.2951, 0.3732, 0.4476, 0.5167, 0.5797, 0.6365, 0.6871, 0.7317, 0.7707, 0.8047, 0.8341, 0.8595, 0.8812, 0.8998, 0.9156, 0.9291, 0.9405, 0.9501, 0.9583, 0.9651, 0.9709, 0.9757, 0.9798, 0.9832, 0.9860, 0.9884, 0.9903, 0.9920, 0.9934, 0.9945, 0.9954, 0.9962, 0.9969, 0.9974, 0.9979, 1) !important; }
 @media (prefers-reduced-motion: reduce) { body.bounce-on .nav-files-container .tree-item-children { transition: none !important; } }
