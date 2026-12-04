@@ -18,7 +18,6 @@ const SPRING = 'linear(0, 0.0193, 0.0686, 0.1377, 0.2184, 0.3046, 0.3917, 0.4762
 // 不回弹的那条（菜单里的内容用的）：给会变高变矮的东西用
 const SMOOTH = 'linear(0, 0.0207, 0.0713, 0.1392, 0.2158, 0.2951, 0.3732, 0.4476, 0.5167, 0.5797, 0.6365, 0.6871, 0.7317, 0.7707, 0.8047, 0.8341, 0.8595, 0.8812, 0.8998, 0.9156, 0.9291, 0.9405, 0.9501, 0.9583, 0.9651, 0.9709, 0.9757, 0.9798, 0.9832, 0.9860, 0.9884, 0.9903, 0.9920, 0.9934, 0.9945, 0.9954, 0.9962, 0.9969, 0.9974, 0.9979, 1)';
 const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-let motionUntil = 0;                       // 文件夹动画期间（加一点余量）列表的滚动位置会被动地变
 const rubber = (x, d) => Math.sign(x) * (1 - 1 / (Math.abs(x) * C / d + 1)) * d;
 
 const springs = new WeakMap();          // 每个滚动层上正在跑的弹簧
@@ -84,7 +83,6 @@ export class IosUi extends Component {
     document.body.classList.add('bounce-on');
     this.register(() => document.body.classList.remove('bounce-on'));
     try { this.setupPickSections(); } catch (e) { console.error(e); }
-    try { this.setupFolderMotion(); } catch (e) { console.error(e); }
     if (!Platform.isMobile) {
       document.body.classList.add('bounce-desktop');
       this.register(() => document.body.classList.remove('bounce-desktop'));
@@ -161,8 +159,8 @@ export class IosUi extends Component {
       if (prev && now - prev.t < 120) v = 0.7 * (top - prev.top) / Math.max(1, now - prev.t) + 0.3 * prev.v;
       track.set(t, { top, t: now, v });
       if (touching || springs.has(t) || !prev) return;
-      // 只认手指甩出去的惯性：文件夹展开/收起、列表变短时浏览器自己挪的滚动位置不算撞边
-      if (now - lastLift > 2500 || Date.now() < motionUntil) return;
+      // 只认手指甩出去的惯性：列表变长变短时浏览器自己挪的滚动位置不算撞边
+      if (now - lastLift > 2500) return;
       const max = t.scrollHeight - t.clientHeight;
       if (max <= 0) return;
       const hitTop = top <= 0 && prev.top > 0 && v < -0.15;
@@ -192,252 +190,6 @@ export class IosUi extends Component {
     safe('菜单从按钮长出来', () => this.setupPopoverMorph());
     safe('导航栏不误触', () => this.setupNavbarDeadZone());
     safe('体检', () => this.setupHealthCheck());
-  }
-
-  /* ---------- 文件夹展开/收起：像 iOS 的列表 ----------
-   * 不去拉文件夹的高度（Obsidian 的文件列表会量每一行的高度，拉高度会把它量乱）：
-   * 先让 Obsidian 一下子换到新的样子，再把每一行从原来的位置滑到新位置（只用位移，不改排版）。
-   * 展开：下面的行弹簧般滑下去，新露出来的行一行接一行淡入、往下落一点到位。
-   * 收起：里面的行淡出，下面的行滑上来盖过去。
-   * Obsidian 的文件列表是「看到哪画到哪」，展开后的行可能晚一点才画出来，这段时间里画出来的也照样接上动画。
-   */
-  setupFolderMotion() {
-    // 像 iOS 的列表展开：这一组从上往下慢慢露出来，下面的行紧贴着它的下沿往下走；收起反过来。
-    // 排版只在开头/结尾各变一次，中间只用位移和裁切（手机交给显卡做），不叠、不半透明
-    const DUR = 420;
-    const live = new WeakMap();            // 文件夹 → 正在跑的 { anims, region, L, t0, done }
-    const heightOf = (el) => el.getBoundingClientRect().height;
-    const clipBottom = (el) => { const m = /inset\(\s*[-\d.]+px\s+[-\d.]+px\s+([-\d.]+)px/.exec(getComputedStyle(el).clipPath || ''); return m ? +m[1] : 0; };
-    // 这一组下面、跟着它走的东西：同一层后面的兄弟，再往外一层层的后面的兄弟
-    const below = (node) => {
-      const out = [];
-      const box = node.closest('.nav-files-container');
-      const limit = box ? box.getBoundingClientRect().bottom + 500 : innerHeight + 500;
-      for (let n = node; n && n.parentElement && !n.parentElement.classList.contains('nav-files-container'); n = n.parentElement) {
-        for (let s = n.nextElementSibling; s; s = s.nextElementSibling) {
-          if (s.getBoundingClientRect().top > limit) break;
-          out.push(s);
-        }
-      }
-      return out;
-    };
-    // 此刻这一组露出来多高
-    const visible = (s) => (s.region.isConnected ? s.L - clipBottom(s.region) : 0);
-    const stop = (folder) => {
-      const s = live.get(folder);
-      if (!s) return null;
-      const v = visible(s);
-      live.delete(folder);
-      kill(s);
-      if (s.ghost) s.ghost.remove();
-      return v;
-    };
-    const kill = (s) => { s.anims.forEach((a) => a.cancel()); if (s.mo) s.mo.disconnect(); if (s.unscroll) s.unscroll(); };
-    // region 露出来的高度从 a 变到 b；它在排版里占的高度是 L（展开：已经是新的；收起：先占着旧的，跑完再变）
-    const play = (folder, region, a, b, L, dur, done, shift = 0) => {
-      const t0 = Date.now();
-      motionUntil = Math.max(motionUntil, t0 + dur + 400);
-      const opt = { duration: dur, easing: SMOOTH, fill: 'forwards' };
-      const anims = [];
-      anims.push(region.animate([{ clipPath: `inset(0px 0px ${L - a}px 0px)` }, { clipPath: `inset(0px 0px ${L - b}px 0px)` }], opt));
-      const slide = [{ transform: `translateY(${a - L}px)` }, { transform: `translateY(${b - L}px)` }];
-      const moved = new Set(below(region));
-      for (const el of moved) anims.push(el.animate(slide, opt));
-      // 圆角卡片的下沿也跟着走（最外面那张有底色、有圆角的卡片）
-      let card = null;
-      for (let n = region.parentElement; n && !n.classList.contains('nav-files-container'); n = n.parentElement) {
-        if (!n.classList.contains('nav-folder')) continue;
-        const cs = getComputedStyle(n);
-        if (cs.backgroundColor !== 'rgba(0, 0, 0, 0)' && cs.backgroundColor !== 'transparent' && parseFloat(cs.borderBottomLeftRadius) > 0) card = n;
-      }
-      if (card) {
-        const r = getComputedStyle(card).borderBottomLeftRadius || '0px';
-        anims.push(card.animate([{ clipPath: `inset(0px 0px ${L - a}px 0px round ${r})` }, { clipPath: `inset(0px 0px ${L - b}px 0px round ${r})` }], opt));
-      }
-      const s = { anims, region, L, t0, dur, ghost: null, mo: null, settle: () => {}, finish: () => {} };
-      // 动画中途文件列表又在下面补画了行（收起后空出来的地方）：补出来的也跟大家一起走，进度对齐，不留在原地叠着
-      const box = region.closest('.nav-files-container');
-      // 列表变短、滚动位置会被浏览器往回拉（滚到靠底时收起）：
-      // 预先算好会拉回多少（shift），整页跟着收起同步慢慢落下这么多；中途真被拉回了，就先原地垫住，收完正好接上
-      const page = box && box.firstElementChild;
-      s.top = box ? box.scrollTop : 0;
-      s.acc = 0;
-      if (page && shift > 0.5) anims.push(page.animate([{ transform: 'none' }, { transform: `translateY(${shift}px)` }], opt));
-      s.settle = () => {
-        if (!page) return;
-        const t = box.scrollTop, d = t - s.top;
-        s.top = t;
-        if (Math.abs(d) < 0.5) return;
-        s.acc += d;
-        anims.push(page.animate([{ transform: `translateY(${d}px)` }, { transform: `translateY(${d}px)` }], { duration: 1e6, composite: 'add' }));
-      };
-      // 收完：预算和实际差多少，就从差的地方慢慢落到位
-      s.finish = () => {
-        if (!page) return;
-        const r = box.scrollTop - s.top + shift + s.acc;
-        if (Math.abs(r) >= 0.5) page.animate([{ transform: `translateY(${r}px)` }, { transform: 'none' }], { duration: 320, easing: SMOOTH, composite: 'add' });
-      };
-      if (box) {
-        const onScroll = () => { s.top = box.scrollTop; };   // 手指自己滚的不算
-        box.addEventListener('scroll', onScroll, { passive: true });
-        s.unscroll = () => box.removeEventListener('scroll', onScroll);
-        s.mo = new MutationObserver((rs) => {
-          for (const r of rs) for (const el of r.addedNodes) {
-            if (!(el instanceof Element) || region.contains(el) || el.contains(region)) continue;
-            if (!(region.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)) continue;
-            let n = el.parentElement, inside = false;
-            for (; n && n !== box; n = n.parentElement) if (moved.has(n)) { inside = true; break; }
-            if (inside || moved.has(el)) continue;
-            moved.add(el);
-            const an = el.animate(slide, opt);
-            if (anims[0].startTime !== null) an.startTime = anims[0].startTime; else an.currentTime = anims[0].currentTime;
-            anims.push(an);
-          }
-          s.settle();
-        });
-        s.mo.observe(box, { childList: true, subtree: true, attributes: true, attributeFilter: ['style'] });
-      }
-      anims[0].onfinish = () => { if (live.get(folder) !== s) return; live.delete(folder); kill(s); if (done) done(); s.finish(); };
-      live.set(folder, s);
-      return s;
-    };
-    const open = (folder, kids, from) => {
-      let L = heightOf(kids);
-      play(folder, kids, from, L, L, DUR);
-      // 文件列表有时晚一点才把行画出来：内容变高了，就从眼下露出的高度接着往新的高度走
-      const mo = new MutationObserver(() => {
-        const s = live.get(folder);
-        if (!s || s.region !== kids) { mo.disconnect(); return; }
-        const h = heightOf(kids);
-        if (Math.abs(h - s.L) < 1) return;
-        const v = visible(s), left = Math.max(s.dur - (Date.now() - s.t0), 200);
-        kill(s);
-        L = h;
-        play(folder, kids, v, h, h, left);
-      });
-      mo.observe(kids, { childList: true, subtree: true });
-      setTimeout(() => mo.disconnect(), DUR + 200);
-    };
-    // 收起：Obsidian 的文件列表收起途中会多次重排、补行、改预留高度，跟着它动总会对不上。
-    // 所以把收起前的画面原样复制一份盖在列表上，动画只在这份上做；Obsidian 在下面照常收，盖着看不见。收完拿掉，正好是收好的样子
-    let freeze = null;                     // { end }
-    const bgOf = (el) => {
-      for (let n = el; n && n !== document.documentElement; n = n.parentElement) {
-        const c = getComputedStyle(n).backgroundColor;
-        if (c && c !== 'transparent' && !/rgba\([^)]*,\s*0\)$/.test(c)) return c;
-      }
-      return 'var(--background-secondary, #fff)';
-    };
-    const pathTo = (root, el) => { const p = []; for (let n = el; n && n !== root; n = n.parentElement) p.unshift([...n.parentElement.children].indexOf(n)); return p; };
-    const follow = (root, p) => { let n = root; for (const i of p) { n = n && n.children[i]; } return n; };
-    const close = (folder, kids, from) => {
-      if (freeze) freeze.end();
-      const box = folder.closest('.nav-files-container');
-      if (!box || from < 1 || !box.parentElement) return;
-      const titlePath = pathTo(box, folder.querySelector(':scope > .nav-folder-title') || folder);
-      const kidsPath = pathTo(box, kids);
-      // 复制一份列表，放在列表正上方，一样大、一样的滚动位置、底色不透明
-      const ov = document.createElement('div');
-      ov.className = 'ios-folder-freeze';
-      Object.assign(ov.style, { position: 'absolute', left: box.offsetLeft + 'px', top: box.offsetTop + 'px', width: box.offsetWidth + 'px', height: box.offsetHeight + 'px', overflow: 'hidden', zIndex: '5', background: bgOf(box) });
-      const bc = box.cloneNode(true);
-      bc.querySelectorAll('[data-path]').forEach((n) => n.removeAttribute('data-path'));
-      Object.assign(bc.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', margin: '0', overflow: 'hidden' });
-      ov.appendChild(bc);
-      if (getComputedStyle(box.parentElement).position === 'static') box.parentElement.style.position = 'relative';
-      box.after(ov);
-      // 位置按屏幕上实际的差值校正一次，跟列表严丝合缝
-      const want = box.getBoundingClientRect(), got = ov.getBoundingClientRect();
-      ov.style.left = parseFloat(ov.style.left) + want.left - got.left + 'px';
-      ov.style.top = parseFloat(ov.style.top) + want.top - got.top + 'px';
-      bc.scrollTop = box.scrollTop;
-      const cf = follow(bc, kidsPath.slice(0, -1)), ck = follow(bc, kidsPath), ct = follow(bc, titlePath);
-      if (!cf || !ck) { ov.remove(); return; }
-      cf.classList.remove('is-collapsed');            // 复制出来的是收起前的样子
-      const opt = { duration: DUR, easing: SMOOTH, fill: 'forwards' };
-      ck.animate([{ clipPath: 'inset(0px 0px 0px 0px)' }, { clipPath: `inset(0px 0px ${from}px 0px)` }], opt);
-      for (const el of below(ck)) el.animate([{ transform: 'none' }, { transform: `translateY(${-from}px)` }], opt);
-      let card = null;
-      for (let n = ck.parentElement; n && n !== bc; n = n.parentElement) {
-        if (!n.classList.contains('nav-folder')) continue;
-        const cs = getComputedStyle(n);
-        if (cs.backgroundColor !== 'rgba(0, 0, 0, 0)' && cs.backgroundColor !== 'transparent' && parseFloat(cs.borderBottomLeftRadius) > 0) card = n;
-      }
-      if (card) { const r = getComputedStyle(card).borderBottomLeftRadius; card.animate([{ clipPath: `inset(0px 0px 0px 0px round ${r})` }, { clipPath: `inset(0px 0px ${from}px 0px round ${r})` }], opt); }
-      // 小三角也在这份上转
-      const svg = ct && ct.querySelector('.collapse-icon svg');
-      if (svg) svg.animate([{ transform: getComputedStyle(svg).transform }, { transform: 'rotate(-90deg)' }], { ...opt, duration: 460 });
-      // 列表滚到靠底：收完会被往回拉多少，这份就跟着同步落下多少
-      const shift = box.scrollTop - Math.max(0, box.scrollHeight - from - box.clientHeight);
-      if (shift > 0.5 && bc.firstElementChild) bc.firstElementChild.animate([{ transform: 'none' }, { transform: `translateY(${shift}px)` }], opt);
-      motionUntil = Math.max(motionUntil, Date.now() + DUR + 400);
-      let done = false;
-      const end = () => {
-        if (done) return; done = true;
-        if (freeze === f) freeze = null;
-        // 拿掉之前对一下：真的列表里这个文件夹和复制品里差多少，差的那点从原处慢慢落到位
-        const tc = ct ? ct.getBoundingClientRect().top : 0;
-        ov.remove();
-        const real = folder.isConnected && folder.querySelector(':scope > .nav-folder-title');
-        const page = box.firstElementChild;
-        if (ct && real && page) {
-          const r = tc - real.getBoundingClientRect().top;
-          if (Math.abs(r) >= 0.5 && Math.abs(r) < box.clientHeight) page.animate([{ transform: `translateY(${r}px)` }, { transform: 'none' }], { duration: 320, easing: SMOOTH, composite: 'add' });
-        }
-      };
-      const f = { end };
-      freeze = f;
-      // 动画中手指一碰就立刻收尾（这一下不会点到下面错位的行）
-      ov.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); end(); }, { capture: true });
-      ov.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); }, { capture: true });
-      setTimeout(end, DUR + 20);
-    };
-    // 点文件夹的那一刻（Obsidian 还没动）记下这一组露出来多高
-    let pending = null;                    // { folder, h, at }
-    const onTap = (e) => {
-      const title = e.target instanceof Element && e.target.closest('.nav-files-container .nav-folder-title');
-      if (!title || reduceMotion()) return;
-      const folder = title.parentElement;
-      if (pending && pending.folder === folder && Date.now() - pending.at < 400) return;   // 按下和点击算一次
-      const s = live.get(folder);
-      const kids = folder.querySelector(':scope > .tree-item-children');
-      const h = s ? visible(s) : folder.classList.contains('is-collapsed') || !kids ? 0 : heightOf(kids);
-      pending = { folder, h, at: Date.now() };
-    };
-    this.registerDomEvent(document, 'pointerdown', onTap, { capture: true });
-    this.registerDomEvent(document, 'click', onTap, { capture: true });
-    const apply = (folder) => {
-      const p = pending; pending = null;
-      if (!p || p.folder !== folder || Date.now() - p.at > 1000) return;
-      stop(folder);
-      const kids = folder.querySelector(':scope > .tree-item-children');
-      if (!kids || !kids.isConnected) return;
-      if (folder.classList.contains('is-collapsed')) close(folder, kids, p.h);
-      else open(folder, kids, p.h);
-    };
-    const mo = new MutationObserver((rs) => {
-      if (!pending) return;
-      for (const r of rs) {
-        const t = r.target;
-        if (t !== pending.folder || r.attributeName !== 'class') continue;
-        const was = !!(r.oldValue && /(^|\s)is-collapsed(\s|$)/.test(r.oldValue));
-        if (was !== t.classList.contains('is-collapsed')) { apply(t); return; }
-      }
-    });
-    mo.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class'], attributeOldValue: true });
-    this.register(() => { mo.disconnect(); if (freeze) freeze.end(); document.querySelectorAll('.ios-folder-ghost, .ios-folder-freeze').forEach((g) => g.remove()); });
-    // 「查看全部 / 收起」：多出来的行从上往下露出来；收起时先收，收完再藏起那几行
-    this.folderGlide = (change, folder) => {
-      const kids = folder.querySelector(':scope > .tree-item-children');
-      if (!kids) { change(); return; }
-      const was = stop(folder);
-      const from = was ?? heightOf(kids);
-      change();
-      const to = heightOf(kids);
-      if (to >= from) { play(folder, kids, from, to, to, DUR); return; }
-      change();                            // 先撤回：占着原来的高度收，收完再藏
-      play(folder, kids, from, to, heightOf(kids), DUR, change);
-    };
   }
 
   /* ---------- 细滚动条：只在滚动时出现，停下后淡出 ---------- */
@@ -528,8 +280,16 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
           row.addEventListener('click', (e) => {
             e.stopPropagation(); e.preventDefault();
             // 展开/收起不是一下子跳：这一组的高度从原来的慢慢变到新的
-            const flip = () => { if (showAll.has(path)) showAll.delete(path); else showAll.add(path); fold(); };
-            if (this.folderGlide && !reduceMotion()) this.folderGlide(flip, folder); else flip();
+            const kids = folder.querySelector(':scope > .tree-item-children');
+            const h0 = kids ? kids.offsetHeight : 0;
+            if (showAll.has(path)) showAll.delete(path); else showAll.add(path);
+            fold();
+            const h1 = kids ? kids.offsetHeight : 0;
+            if (kids && h0 !== h1 && !reduceMotion()) {
+              kids.style.overflow = 'hidden';
+              const a = kids.animate([{ height: h0 + 'px' }, { height: h1 + 'px' }], { duration: 440, easing: SMOOTH });
+              a.onfinish = a.oncancel = () => { kids.style.overflow = ''; };
+            }
           });
           folder.appendChild(row);
         }
