@@ -83,6 +83,7 @@ export class IosUi extends Component {
     document.body.classList.add('bounce-on');
     this.register(() => document.body.classList.remove('bounce-on'));
     try { this.setupPickSections(); } catch (e) { console.error(e); }
+    try { this.setupFolderMotion(); } catch (e) { console.error(e); }
     if (!Platform.isMobile) {
       document.body.classList.add('bounce-desktop');
       this.register(() => document.body.classList.remove('bounce-desktop'));
@@ -188,6 +189,90 @@ export class IosUi extends Component {
     safe('菜单从按钮长出来', () => this.setupPopoverMorph());
     safe('导航栏不误触', () => this.setupNavbarDeadZone());
     safe('体检', () => this.setupHealthCheck());
+  }
+
+  /* ---------- 文件夹展开/收起：慢一点、顺一点 ----------
+   * Obsidian 自己只给 0.1 秒（看着像一下子弹开）：先把它的过渡关掉（样式表里），换成这里的。
+   * 展开：下面这一组从 0 长到原本的高度。
+   * 收起：Obsidian 0.15 秒后就把这一组从页面上拿掉了；拿掉的同一刻放回去，缩完再拿掉。
+   */
+  setupFolderMotion() {
+    const PROPS = ['height', 'paddingTop', 'paddingBottom', 'marginTop', 'marginBottom'];
+    const anims = new WeakMap();       // 这一组正在跑的动画
+    const ghosts = new WeakSet();      // 收起后由这里暂时放回去的
+    const mine = new WeakSet();        // 这里自己放回/拿掉引起的变化，不当成展开收起
+    const isKids = (n) => n.nodeType === 1 && n.classList.contains('tree-item-children') && n.parentElement !== null && !!n.closest('.nav-files-container');
+    const natural = (el) => {
+      const saved = el.getAttribute('style');
+      el.removeAttribute('style');
+      const cs = getComputedStyle(el);
+      const out = {};
+      for (const k of PROPS) out[k] = cs[k];
+      if (saved === null) el.removeAttribute('style'); else el.setAttribute('style', saved);
+      return out;
+    };
+    const zero = () => Object.fromEntries(PROPS.map((k) => [k, '0px']));
+    // 动画跑到一半又被反向点了：从眼下的样子接着走，不从头来
+    const current = (el, fallback) => {
+      const a = anims.get(el);
+      if (!a || a.playState !== 'running') return fallback;
+      const cs = getComputedStyle(el);
+      return Object.fromEntries(PROPS.map((k) => [k, cs[k]]));
+    };
+    const run = (el, from, to, done) => {
+      const old = anims.get(el);
+      if (old) { old.onfinish = null; old.cancel(); }
+      const a = el.animate([{ ...from, overflow: 'clip' }, { ...to, overflow: 'clip' }], { duration: 460, easing: SMOOTH });
+      anims.set(el, a);
+      a.onfinish = () => { anims.delete(el); if (done) done(); };
+    };
+    const open = (el) => {
+      if (reduceMotion()) return;
+      ghosts.delete(el);
+      el.style.pointerEvents = '';
+      const from = current(el, zero());
+      // 先停掉还在跑的收起动画，再量原本多高（不然量到的是动画里的高度）
+      const old = anims.get(el);
+      if (old) { old.onfinish = null; old.cancel(); anims.delete(el); }
+      run(el, from, natural(el));
+    };
+    const shrink = (el) => {
+      if (reduceMotion() || anims.get(el)?.__closing) return;
+      const from = current(el, null) || natural(el);
+      run(el, from, zero(), () => { if (ghosts.has(el)) { ghosts.delete(el); mine.add(el); el.remove(); } });
+      anims.get(el).__closing = true;
+    };
+    const mo = new MutationObserver((rs) => {
+      for (const r of rs) {
+        if (r.type === 'attributes') {
+          // 文件夹刚被标成收起：这一组还在，开始缩
+          const f = r.target;
+          if (!f.classList.contains('is-collapsed') || r.oldValue?.includes('is-collapsed')) continue;
+          const kids = f.querySelector(':scope > .tree-item-children');
+          if (kids && kids.closest('.nav-files-container')) shrink(kids);
+          continue;
+        }
+        for (const n of r.removedNodes) {
+          if (n.nodeType !== 1 || !n.classList.contains('tree-item-children')) continue;
+          if (mine.has(n)) { mine.delete(n); continue; }
+          const a = anims.get(n);
+          // 还在页面上就是被挪了位置（缩到一半又被点开），不是被拿掉
+          if (!a || !a.__closing || n.isConnected || !r.target.isConnected) continue;
+          // Obsidian 把它拿掉了，但还没缩完：原地放回去，缩完再拿掉
+          ghosts.add(n); mine.add(n);
+          n.style.pointerEvents = 'none';
+          r.target.insertBefore(n, r.nextSibling && r.nextSibling.parentNode === r.target ? r.nextSibling : null);
+        }
+        for (const n of r.addedNodes) {
+          if (n.nodeType !== 1) continue;
+          if (mine.has(n)) { mine.delete(n); continue; }
+          // Obsidian 只在要动画时才先把高度设成 0；启动时恢复、「全部展开」不动画，这里也不动
+          if (isKids(n) && !n.parentElement.classList.contains('is-collapsed') && (n.style.height === '0px' || ghosts.has(n))) open(n);
+        }
+      }
+    });
+    mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'], attributeOldValue: true });
+    this.register(() => mo.disconnect());
   }
 
   /* ---------- 细滚动条：只在滚动时出现，停下后淡出 ---------- */
