@@ -18,6 +18,7 @@ const SPRING = 'linear(0, 0.0193, 0.0686, 0.1377, 0.2184, 0.3046, 0.3917, 0.4762
 // 不回弹的那条（菜单里的内容用的）：给会变高变矮的东西用
 const SMOOTH = 'linear(0, 0.0207, 0.0713, 0.1392, 0.2158, 0.2951, 0.3732, 0.4476, 0.5167, 0.5797, 0.6365, 0.6871, 0.7317, 0.7707, 0.8047, 0.8341, 0.8595, 0.8812, 0.8998, 0.9156, 0.9291, 0.9405, 0.9501, 0.9583, 0.9651, 0.9709, 0.9757, 0.9798, 0.9832, 0.9860, 0.9884, 0.9903, 0.9920, 0.9934, 0.9945, 0.9954, 0.9962, 0.9969, 0.9974, 0.9979, 1)';
 const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+let motionUntil = 0;                       // 文件夹动画期间（加一点余量）列表的滚动位置会被动地变
 const rubber = (x, d) => Math.sign(x) * (1 - 1 / (Math.abs(x) * C / d + 1)) * d;
 
 const springs = new WeakMap();          // 每个滚动层上正在跑的弹簧
@@ -93,7 +94,7 @@ export class IosUi extends Component {
 
     /* ---- 手指拉住边缘 ---- */
     let el = null, sx = 0, sy = 0, edgeY = null, dir = 0, off = 0, axis = null, active = false, touching = false, onRow = false;
-    let lastY = 0, lastT = 0, fingerV = 0;
+    let lastY = 0, lastT = 0, fingerV = 0, lastLift = -1e9;
 
     const start = (e) => {
       touching = true;
@@ -134,7 +135,7 @@ export class IosUi extends Component {
       if (e.cancelable) e.preventDefault();
     };
     const end = (e) => {
-      if (!e.touches.length) touching = false;
+      if (!e.touches.length) { touching = false; lastLift = performance.now(); }
       if (active && el) {
         e.stopPropagation();
         // 松手时带上手指速度（经过橡皮筋折算），弹回更自然
@@ -160,6 +161,8 @@ export class IosUi extends Component {
       if (prev && now - prev.t < 120) v = 0.7 * (top - prev.top) / Math.max(1, now - prev.t) + 0.3 * prev.v;
       track.set(t, { top, t: now, v });
       if (touching || springs.has(t) || !prev) return;
+      // 只认手指甩出去的惯性：文件夹展开/收起、列表变短时浏览器自己挪的滚动位置不算撞边
+      if (now - lastLift > 2500 || Date.now() < motionUntil) return;
       const max = t.scrollHeight - t.clientHeight;
       if (max <= 0) return;
       const hitTop = top <= 0 && prev.top > 0 && v < -0.15;
@@ -232,6 +235,7 @@ export class IosUi extends Component {
     // region 露出来的高度从 a 变到 b；它在排版里占的高度是 L（展开：已经是新的；收起：先占着旧的，跑完再变）
     const play = (folder, region, a, b, L, dur, done) => {
       const t0 = Date.now();
+      motionUntil = Math.max(motionUntil, t0 + dur + 400);
       const opt = { duration: dur, easing: SMOOTH, fill: 'forwards' };
       const anims = [];
       anims.push(region.animate([{ clipPath: `inset(0px 0px ${L - a}px 0px)` }, { clipPath: `inset(0px 0px ${L - b}px 0px)` }], opt));
@@ -278,6 +282,12 @@ export class IosUi extends Component {
       const hide = kids.animate([{ height: '0px', padding: '0px', margin: '0px', visibility: 'hidden' }, { height: '0px', padding: '0px', margin: '0px', visibility: 'hidden' }], { duration: DUR + 100 });
       const s = play(folder, ghost, from, 0, from, DUR, () => ghost.remove());
       s.anims.push(hide);
+      // 列表已经滚到靠底：收完它会变短，滚动位置会被往回拉。提前让整页跟着慢慢往下落同样多，收完时正好接上，不跳
+      const box = folder.closest('.nav-files-container'), page = folder.closest('.nav-files-container > div');
+      if (box && page) {
+        const c = box.scrollTop - Math.max(0, box.scrollHeight - from - box.clientHeight);
+        if (c > 0.5) s.anims.push(page.animate([{ transform: 'none' }, { transform: `translateY(${c}px)` }], { duration: DUR, easing: SMOOTH, fill: 'forwards' }));
+      }
       s.ghost = ghost;
     };
     // 点文件夹的那一刻（Obsidian 还没动）记下这一组露出来多高

@@ -1,6 +1,6 @@
 {
   "name": "more-tools",
-  "version": "1.10.5",
+  "version": "1.10.6",
   "description": "A growing set of small writing tools for Obsidian.",
   "main": "main.js",
   "type": "module",
