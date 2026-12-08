@@ -933,3 +933,52 @@ body.mt-psyche.bounce-on .workspace-leaf-content[data-type="markdown"] .markdown
 	right: 0;
 	z-index: 2;
 }
+
+/* ---------- Editor motion (after dsh-claude-style): the caret glides, typed text fades in ---------- */
+
+/* The browser's caret cannot move smoothly, so while the drawn one stands in, it is made transparent. */
+.cm-editor.mt-caret-on .cm-content {
+	caret-color: transparent !important;
+}
+
+.mt-caret {
+	position: absolute;
+	top: 0;
+	left: 0;
+	z-index: 3;
+	width: 2px;
+	border-radius: 1px;
+	background: var(--caret-color, var(--text-normal));
+	pointer-events: none;
+	visibility: hidden;
+	transition: transform 80ms ease;
+	animation: mt-caret-blink 1s step-end infinite;
+	will-change: transform;
+}
+
+.mt-caret.is-shown {
+	visibility: visible;
+}
+
+@keyframes mt-caret-blink {
+	50% {
+		opacity: 0;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.mt-caret {
+		transition: none;
+		animation: none;
+	}
+}
+
+/* Typed text comes up to its colour in eight steps over 240 ms (src/ios/motion.ts). */
+::highlight(mt-fade-0) { color: color-mix(in srgb, var(--text-normal) 25%, transparent); }
+::highlight(mt-fade-1) { color: color-mix(in srgb, var(--text-normal) 44%, transparent); }
+::highlight(mt-fade-2) { color: color-mix(in srgb, var(--text-normal) 60%, transparent); }
+::highlight(mt-fade-3) { color: color-mix(in srgb, var(--text-normal) 73%, transparent); }
+::highlight(mt-fade-4) { color: color-mix(in srgb, var(--text-normal) 84%, transparent); }
+::highlight(mt-fade-5) { color: color-mix(in srgb, var(--text-normal) 92%, transparent); }
+::highlight(mt-fade-6) { color: color-mix(in srgb, var(--text-normal) 97%, transparent); }
+::highlight(mt-fade-7) { color: color-mix(in srgb, var(--text-normal) 100%, transparent); }

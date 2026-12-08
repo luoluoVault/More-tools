@@ -5,6 +5,7 @@ import { EditorView } from "@codemirror/view";
 import { Fold, Level, createFold } from "./fold/editor";
 import type { Pick } from "./fold/ai";
 import { IosUi } from "./ios/ui";
+import { fadeInText, smoothCaret } from "./ios/motion";
 
 // Obsidian stores its interface language in localStorage ("zh", "zh-TW", "en", ...).
 const lang = window.localStorage.getItem("language") ?? "en";
@@ -180,6 +181,8 @@ export default class MoreToolsPlugin extends Plugin {
 			this.addChild(this.ui);
 			// Lets the text run on behind the keyboard toolbar and still scroll clear of it.
 			if (Platform.isMobile) this.iosExtensions.push(EditorView.scrollMargins.of(() => ({ bottom: 60 })));
+			// The caret glides and typed text fades in.
+			this.iosExtensions.push(smoothCaret, fadeInText);
 		} else if (!on && this.ui) {
 			this.removeChild(this.ui);
 			this.ui = null;
