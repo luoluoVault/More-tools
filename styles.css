@@ -1318,23 +1318,73 @@ body.is-phone .mt-sample {
 	}
 }
 
-/* ---------- Obsidian's own settings list, like iPhone Settings: a white icon on a coloured square ---------- */
-/* The colour of each item comes from settings-icons.ts (--mt-ico); anything it missed is grey. */
+/* ---------- Obsidian's own settings list on a phone, with ideas from several systems ---------- */
+/* iPhone Settings: a white icon on a small coloured square. The colour of each item comes from
+   settings-icons.ts (--mt-ico); anything it missed is grey. The strokes are thicker so the
+   small icons read as solid shapes. */
 body.bounce-on.is-mobile .vertical-tab-nav-item :is(.vertical-tab-nav-item-icon, .mt-tab-ico) {
-	flex: 0 0 29px;
-	width: 29px;
-	height: 29px;
-	border-radius: 7px;
+	flex: 0 0 26px;
+	width: 26px;
+	height: 26px;
+	border-radius: 6px;
 	display: flex;
 	align-items: center;
 	justify-content: center;
 	background: var(--mt-ico, #8E8E93);
 	color: #fff;
 	--icon-color: #fff;
+	--icon-stroke: 2.4px;
 }
 body.bounce-on.is-mobile .vertical-tab-nav-item :is(.vertical-tab-nav-item-icon, .mt-tab-ico) svg {
-	width: 18px;
-	height: 18px;
+	width: 16px;
+	height: 16px;
 	color: #fff;
 	stroke: #fff;
+	stroke-width: 2.4px;
+}
+
+/* iPhone Settings: rows only as tall as a finger needs, so more fit on one screen. */
+body.bounce-on.is-mobile .mod-settings .vertical-tab-nav-item {
+	min-height: 46px;
+	padding-top: 8px;
+	padding-bottom: 8px;
+}
+
+/* iPhone Settings: group titles are small, light grey and not bold. */
+body.bounce-on.is-mobile .mod-settings .vertical-tab-header-group-title {
+	font-size: 13px;
+	font-weight: 400;
+	color: var(--text-muted);
+	letter-spacing: 0;
+}
+
+/* OriginOS: the row sinks a little and darkens under your finger, and springs back. */
+body.bounce-on.is-mobile .mod-settings .vertical-tab-nav-item {
+	transition: transform 160ms cubic-bezier(.2, .9, .3, 1.2), background-color 160ms ease;
+	-webkit-tap-highlight-color: transparent;
+}
+body.bounce-on.is-mobile .mod-settings .vertical-tab-nav-item:active {
+	transform: scale(.975);
+	background-color: var(--background-modifier-active-hover, var(--background-modifier-hover));
+	transition-duration: 60ms;
+}
+
+/* Android and HyperOS: the 常用 group at the top fades in when the settings open. */
+body.bounce-on.is-mobile .mt-recent-group {
+	animation: mt-recent-in 260ms ease-out both;
+}
+@keyframes mt-recent-in {
+	from { opacity: 0; transform: translateY(-4px); }
+	to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+	body.bounce-on.is-mobile .mod-settings .vertical-tab-nav-item,
+	body.bounce-on.is-mobile .mod-settings .vertical-tab-nav-item:active {
+		transition: none;
+		transform: none;
+	}
+	body.bounce-on.is-mobile .mt-recent-group {
+		animation: none;
+	}
 }

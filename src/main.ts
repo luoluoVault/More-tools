@@ -42,6 +42,8 @@ interface Settings {
 	folded: Record<string, Level>;
 	/** AI picks by paragraph hash: [key sentence numbers, core sentence number, on the main line (1) or not (0)]. */
 	picks: Record<string, [number[], number, number?]>;
+	/** How often each settings page was opened, for the 常用 group at the top of the settings list. */
+	settingsUse: Record<string, number>;
 }
 
 const DEFAULTS: Settings = {
@@ -58,6 +60,7 @@ const DEFAULTS: Settings = {
 	lastLevel: 2,
 	folded: {},
 	picks: {},
+	settingsUse: {},
 };
 
 /** AI picks kept in the settings file, about 40 bytes each. */
@@ -78,7 +81,7 @@ export default class MoreToolsPlugin extends Plugin {
 
 	async onload() {
 		const data = (await this.loadData()) as Partial<Settings> | null;
-		this.settings = { ...DEFAULTS, ...data, picks: data?.picks ?? {}, folded: data?.folded ?? {}, pinned: data?.pinned ?? [] };
+		this.settings = { ...DEFAULTS, ...data, picks: data?.picks ?? {}, folded: data?.folded ?? {}, pinned: data?.pinned ?? [], settingsUse: data?.settingsUse ?? {} };
 		if (!data || !("pinned" in data)) await this.importBounceScroll();
 		// Picks from before 1.12 say nothing about the main line: they are asked for again.
 		for (const [hash, [key, core, spine]] of Object.entries(this.settings.picks)) {
@@ -109,7 +112,7 @@ export default class MoreToolsPlugin extends Plugin {
 
 		this.registerEditorExtension(this.iosExtensions);
 		this.registerEditorExtension(focusParagraph);
-		this.register(colourSettingsList(this.app));
+		this.register(colourSettingsList(this.app, { use: () => this.settings.settingsUse, save: () => this.saveSoon() }));
 		await this.retireBounceScroll();
 		this.setIos(this.settings.ios);
 		this.addCommand({
