@@ -196,6 +196,20 @@ export default class MoreToolsPlugin extends Plugin {
 			editorCallback: (editor) => this.addSpacing(editor),
 		});
 
+		// On a phone the header has little room, so focus mode is also in the note's ⋯ menu.
+		this.registerEvent(
+			this.app.workspace.on("file-menu", (menu: Menu, _file, source: string, leaf) => {
+				if (source !== "more-options") return;
+				const view = leaf?.view instanceof MarkdownView ? leaf.view : undefined;
+				menu.addItem((item) =>
+					item
+						.setTitle(this.focus.on ? "退出专注写作" : "专注写作")
+						.setIcon("focus")
+						.onClick(() => this.toggleFocus(view)),
+				);
+			}),
+		);
+
 		this.registerEvent(
 			this.app.workspace.on("editor-menu", (menu: Menu, editor: Editor) => {
 				menu.addItem((item) =>

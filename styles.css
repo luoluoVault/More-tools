@@ -1062,7 +1062,8 @@ body.mt-focus .markdown-source-view .cm-scroller {
 
 .mt-focus-exit {
 	position: fixed;
-	top: calc(env(safe-area-inset-top, 0px) + 12px);
+	/* Obsidian's own variable first: on Android the page runs under the status bar. */
+	top: calc(var(--safe-area-inset-top, env(safe-area-inset-top, 0px)) + 10px);
 	right: 14px;
 	z-index: 40;
 	height: 32px;
@@ -1086,6 +1087,28 @@ body.mt-focus .markdown-source-view .cm-scroller {
 	transform: none;
 }
 
+/* On a phone the plugin's glass buttons float over the page; they go too, except the keyboard toolbar. */
+body.mt-focus-fading .ios-glass:not(:is(.mobile-toolbar, .mobile-toolbar *)) {
+	opacity: 0;
+	transition: opacity 220ms ease;
+	pointer-events: none;
+}
+body.mt-focus .ios-glass:not(:is(.mobile-toolbar, .mobile-toolbar *)) {
+	visibility: hidden;
+}
+/* A bigger target for a finger, and the rest of the page stays a little brighter on a phone screen. */
+body.is-phone .mt-focus-exit {
+	height: 36px;
+	padding: 0 18px;
+	border-radius: 18px;
+	font-size: 16px;
+}
+body.is-phone.mt-focus .markdown-source-view .cm-line,
+body.is-phone.mt-focus .markdown-source-view .cm-content > :not(.cm-line),
+body.is-phone.mt-focus .markdown-source-view .inline-title {
+	opacity: .34;
+}
+
 /* ---------- Settings page, laid out like iPhone Settings ---------- */
 
 .mt-settings .mt-set-title {
@@ -1105,9 +1128,48 @@ body.mt-focus .markdown-source-view .cm-scroller {
 }
 .mt-settings .mt-set-group .setting-item {
 	position: relative;
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	margin: 0;
 	border: none;
+	border-radius: 0;
+	box-shadow: none;
+	background: transparent;
 	padding: 11px 16px;
 	transition: opacity 200ms ease;
+}
+.mt-settings .mt-set-group .setting-item-info {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+/* On a phone a text box does not fit beside its name: it goes on its own line under it. */
+body.is-phone .mt-settings .mt-set-group .setting-item:has(input[type="text"], input[type="password"]) {
+	flex-wrap: wrap;
+}
+body.is-phone .mt-settings .mt-set-group .setting-item:has(input[type="text"], input[type="password"]) .setting-item-control {
+	flex: 1 0 100%;
+	margin-top: 8px;
+	padding-left: 43px;
+}
+body.is-phone .mt-settings .mt-set-group .setting-item-control input[type="text"],
+body.is-phone .mt-settings .mt-set-group .setting-item-control input[type="password"] {
+	width: 100%;
+}
+body.is-phone .mt-settings .mt-set-ico {
+	flex-basis: 27px;
+	width: 27px;
+	height: 27px;
+	margin-right: 12px;
+}
+body.is-phone .mt-settings .mt-set-group .setting-item {
+	padding: 10px 14px;
+}
+body.is-phone .mt-settings .mt-set-group .setting-item + .setting-item::before {
+	left: 53px;
+}
+body.is-phone .mt-sample {
+	max-width: 100%;
 }
 .mt-settings .mt-set-group .setting-item + .setting-item::before {
 	content: "";
