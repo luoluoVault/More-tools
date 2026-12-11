@@ -17,6 +17,12 @@ Merged in from the bounce-scroll plugin, on by default (Settings → More Tools 
 
 With Psyche 排版 also on, Psyche decides the type and spacing, quotes become a grey card in both views, and editing and reading view still lay text out the same. Pins carry over from bounce-scroll, which More Tools turns off on first start since it now does the same work.
 
+## 专注写作
+
+The focus button at the top right of every note (or 「专注写作」 in the command palette) hides the bars, buttons and side panels; only the paragraph you are writing stays bright, the rest fade back, and the text fades out at the top and bottom of the page. Tap 完成 in the corner, or press Esc, to come back. The keyboard toolbar stays.
+
+The settings page is laid out like iPhone Settings, and each typing switch has a small moving sample that changes when you flip it.
+
 ## 折叠阅读
 
 Fold a note right in the editor: read and edit in the same place. Tap the layers icon at the top of a note (or run 「折叠阅读：开 / 关」); a small bar appears above the note:
