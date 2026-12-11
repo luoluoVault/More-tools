@@ -1395,6 +1395,8 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
     this.registerDomEvent(window, 'click', (e) => {
       const t = e.target instanceof Element ? e.target : null;
       if (!t || t.closest('button, a, input, textarea, .clickable-icon, .view-action, .ios-glass, .workspace-drawer, .modal, .menu, .cm-content')) return;
+      // In 专注写作 the header is gone, so the top of the page is just text: leave it alone.
+      if (document.body.classList.contains('mt-focus')) return;
       const leaf = document.querySelector('.workspace-leaf.mod-active');
       if (!leaf) return;
       const top = leaf.getBoundingClientRect().top;
