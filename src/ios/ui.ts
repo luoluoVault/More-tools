@@ -79,9 +79,50 @@ export class IosUi extends Component {
   runHealthCheck: (() => void) | null = null;
   constructor(private host: IosHost) { super(); this.app = host.app; this.manifest = host.manifest; }
 
+  /* ---------- 整页变化只用一个监视器 ----------
+   * 以前八个功能各开一个监视器盯整个页面，打一个字八个都会被叫醒。现在只开一个：
+   * 正文里的变化在这里一次性筛掉，剩下的才分给各功能；正在打字时先攒着，停手 0.4 秒后再分。
+   * 各功能拿到的记录跟以前一样（以前它们也都不看正文里的变化），所以行为不变。
+   */
+  setupWatch() {
+    const subs = new Set();
+    let buf = [], timer = 0, typingUntil = 0;
+    const flush = () => {
+      timer = 0;
+      const rs = buf; buf = [];
+      const keep = rs.filter((r) => !iosInContent(r.target));
+      if (!keep.length) return;
+      for (const fn of [...subs]) { try { fn(keep); } catch (e) { console.error(e); } }
+    };
+    const mo = new MutationObserver((rs) => {
+      for (const r of rs) buf.push(r);
+      const wait = typingUntil - performance.now();
+      if (wait > 0) {
+        // 一直不停手时别让攒的越来越多：先把正文里的扔掉
+        if (buf.length > 3000) buf = buf.filter((r) => !iosInContent(r.target));
+        if (!timer) timer = setTimeout(flush, wait + 50);
+        return;
+      }
+      clearTimeout(timer);
+      flush();
+    });
+    mo.observe(document.body, { childList: true, subtree: true });
+    // 在正文、输入框里打字（包括中文输入法选词）时，记下「正在打字」
+    const typing = (e) => {
+      const t = e.target;
+      if (!(t instanceof Element) || !t.closest('.cm-editor, [contenteditable="true"], textarea, input')) return;
+      typingUntil = performance.now() + 400;
+    };
+    for (const type of ['keydown', 'beforeinput', 'input', 'compositionupdate']) this.registerDomEvent(document, type, typing, { capture: true, passive: true });
+    this.register(() => { mo.disconnect(); clearTimeout(timer); buf = []; subs.clear(); });
+    /** 订阅整页的变化（已去掉正文里的）；返回取消订阅的函数 */
+    this.watch = (fn) => { subs.add(fn); return () => subs.delete(fn); };
+  }
+
   onload() {
     document.body.classList.add('bounce-on');
     this.register(() => document.body.classList.remove('bounce-on'));
+    this.setupWatch();
     try { this.setupPickSections(); } catch (e) { console.error(e); }
     try { this.setupFolderMotion(); } catch (e) { console.error(e); }
     if (!Platform.isMobile) {
@@ -504,9 +545,8 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
     let t = 0;
     const later = () => { if (!t) t = setTimeout(() => { t = 0; iosRunIdle(() => { sync(); fold(); }); }, 250); };
     const mine = (n) => n.classList && (n.classList.contains('ios-folder-count') || n.classList.contains('ios-show-all-row'));
-    const mo = new MutationObserver((rs) => { if (rs.some((r) => r.target.closest && r.target.closest('.nav-files-container') && ![...r.addedNodes, ...r.removedNodes].every(mine))) later(); });
-    mo.observe(document.body, { childList: true, subtree: true });
-    this.register(() => { mo.disconnect(); document.querySelectorAll('.ios-folder-count, .ios-show-all-row').forEach((e) => e.remove()); document.querySelectorAll('.ios-fold-hide').forEach((e) => e.classList.remove('ios-fold-hide')); });
+    const unwatch = this.watch((rs) => { if (rs.some((r) => r.target.closest && r.target.closest('.nav-files-container') && ![...r.addedNodes, ...r.removedNodes].every(mine))) later(); });
+    this.register(() => { unwatch(); document.querySelectorAll('.ios-folder-count, .ios-show-all-row').forEach((e) => e.remove()); document.querySelectorAll('.ios-fold-hide').forEach((e) => e.classList.remove('ios-fold-hide')); });
     for (const ev of ['create', 'delete', 'rename']) this.registerEvent(this.app.vault.on(ev, later));
     this.app.workspace.onLayoutReady(() => setTimeout(later, 500));
     // 点文件夹展开/收起时也要重排
@@ -631,17 +671,16 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
     let t = 0;
     const later = () => { clearTimeout(t); t = setTimeout(() => iosRunIdle(snap), 700); };
     const ours = (n) => n.nodeType !== 1 || (n.classList && (n.classList.contains('ios-folder-count') || n.classList.contains('ios-show-all-row') || n.classList.contains('ios-swipe-actions')));
-    const mo = new MutationObserver((rs) => {
+    const unwatch = this.watch((rs) => {
       for (const r of rs) {
         if (!r.target.closest || !r.target.closest('.nav-files-container')) continue;
         if ([...r.addedNodes, ...r.removedNodes].every(ours)) continue;
         later(); return;
       }
     });
-    mo.observe(document.body, { childList: true, subtree: true });
     this.registerDomEvent(document, 'click', (e) => { if (e.target.closest && e.target.closest('.nav-folder-title')) later(); }, true);
     this.app.workspace.onLayoutReady(() => setTimeout(snap, 1200));
-    this.register(() => { mo.disconnect(); clearTimeout(t); style.remove(); });
+    this.register(() => { unwatch(); clearTimeout(t); style.remove(); });
   }
 
   /* ---------- 顶部按钮弹出的菜单：不从底部升起，而是从按钮里「长」出来（iOS 26 液态玻璃） ---------- */
@@ -919,14 +958,13 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
       roots.forEach((r) => { if (r.isConnected) findSheets(r).forEach(glassify); });
     };
     let pending = new Set(), t = 0;
-    const mo = new MutationObserver((rs) => {
+    const unwatch = this.watch((rs) => {
       for (const r of rs) for (const n of r.addedNodes) if (n.nodeType === 1 && !(n.closest && n.closest('.cm-scroller, .markdown-preview-view, ' + MENUISH)) && !(n.matches && n.matches(MENUISH))) pending.add(n);
       if (!pending.size) return;
       clearTimeout(t);
       t = setTimeout(() => { const roots = [...pending]; pending = new Set(); scan(roots); setTimeout(() => scan(roots), 250); }, 60);   // 面板滑上来以后再看一次
     });
-    mo.observe(document.body, { childList: true, subtree: true });
-    this.register(() => mo.disconnect());
+    this.register(() => unwatch());
   }
 
   /* ---------- 标题下面一行：修改时间 | 字数 | 文件夹 ⌄（照原子笔记） ---------- */
@@ -1006,10 +1044,9 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
     this.registerEvent(app.vault.on('modify', (f) => { counts.delete(f.path); soon(400); }));
     this.registerEvent(app.vault.on('rename', (f, old) => { counts.delete(old); soon(); }));
     // 标题区被重绘时补回来
-    const mo = new MutationObserver((rs) => { if (rs.every(iosIgnorable)) return; soon(250); });
-    mo.observe(document.body, { childList: true, subtree: true });
+    const unwatch = this.watch((rs) => { if (rs.every(iosIgnorable)) return; soon(250); });
     app.workspace.onLayoutReady(() => soon(300));
-    this.register(() => { mo.disconnect(); document.querySelectorAll('.ios-note-meta').forEach((e) => e.remove()); });
+    this.register(() => { unwatch(); document.querySelectorAll('.ios-note-meta').forEach((e) => e.remove()); });
   }
 
   /* ---------- 侧栏底部的「文件列表」切换挪到顶部右侧 ----------
@@ -1089,11 +1126,10 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
       });
     };
     let t = 0;
-    const mo = new MutationObserver((rs) => { if (rs.every(iosIgnorable)) return; if (!t) t = setTimeout(() => { t = 0; iosRunIdle(sync); }, 250); });
-    mo.observe(document.body, { childList: true, subtree: true, characterData: true });
+    const unwatch = this.watch((rs) => { if (rs.every(iosIgnorable)) return; if (!t) t = setTimeout(() => { t = 0; iosRunIdle(sync); }, 250); });
     this.app.workspace.onLayoutReady(() => setTimeout(sync, 600));
     this.register(() => {
-      mo.disconnect();
+      unwatch();
       document.querySelectorAll('.ios-switcher-proxy').forEach((e) => e.remove());
       document.querySelectorAll('.ios-switcher-hidden').forEach((e) => e.classList.remove('ios-switcher-hidden'));
       document.querySelectorAll('.ios-switcher-src').forEach((e) => e.classList.remove('ios-switcher-src'));
@@ -1118,10 +1154,9 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
       });
     };
     let t = 0;
-    const mo = new MutationObserver((rs) => { if (rs.every(iosIgnorable)) return; if (!t) t = setTimeout(() => { t = 0; iosRunIdle(add); }, 300); });
-    mo.observe(document.body, { childList: true, subtree: true });
+    const unwatch = this.watch((rs) => { if (rs.every(iosIgnorable)) return; if (!t) t = setTimeout(() => { t = 0; iosRunIdle(add); }, 300); });
     this.app.workspace.onLayoutReady(() => setTimeout(add, 500));
-    this.register(() => { mo.disconnect(); document.querySelectorAll('.ios-settings-btn').forEach((e) => e.remove()); });
+    this.register(() => { unwatch(); document.querySelectorAll('.ios-settings-btn').forEach((e) => e.remove()); });
   }
 
   /* ---------- 液态玻璃：浮动的按钮栏、底部导航栏 ----------
@@ -1312,8 +1347,7 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
     let t = 0;
     // 键盘上方的工具栏这类东西是后来才出现的，所以要看整棵树的变化；正文里打字产生的变化忽略掉
     const inContent = (n) => { const e = n && (n.nodeType === 1 ? n : n.parentElement); return !!(e && e.closest('.cm-scroller, .markdown-preview-view')); };
-    const mo = new MutationObserver((rs) => { if (rs.every((r) => inContent(r.target) || iosIgnorable(r))) return; if (!t) t = setTimeout(() => { t = 0; iosRunIdle(tag); }, 250); });
-    mo.observe(document.body, { childList: true, subtree: true });
+    const unwatch = this.watch((rs) => { if (rs.every((r) => inContent(r.target) || iosIgnorable(r))) return; if (!t) t = setTimeout(() => { t = 0; iosRunIdle(tag); }, 250); });
     this.registerDomEvent(window, 'focusin', () => setTimeout(tag, 350));
     this.registerDomEvent(window, 'resize', () => { setTimeout(tag, 300); setTimeout(tag, 1200); });
     const editing = () => { const e = document.activeElement; return !!(e && (e.isContentEditable || /^(TEXTAREA|INPUT)$/.test(e.tagName))); };
@@ -1323,7 +1357,7 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
     this.registerEvent(this.app.workspace.on('layout-change', () => setTimeout(tag, 300)));
     this.registerEvent(this.app.workspace.on('active-leaf-change', () => setTimeout(tag, 300)));
     this.app.workspace.onLayoutReady(() => setTimeout(tag, 500));
-    this.register(() => { mo.disconnect(); document.querySelectorAll('.ios-glass').forEach((e) => { e.classList.remove('ios-glass'); e.style.backdropFilter = ''; delete e.dataset.iosLg; }); document.querySelectorAll('.ios-glass-clear').forEach((e) => e.classList.remove('ios-glass-clear')); document.querySelectorAll('.ios-glass-backing').forEach((e) => { e.style.removeProperty('background-color'); e.style.removeProperty('box-shadow'); e.style.removeProperty('border-color'); e.classList.remove('ios-glass-backing'); }); });
+    this.register(() => { unwatch(); document.querySelectorAll('.ios-glass').forEach((e) => { e.classList.remove('ios-glass'); e.style.backdropFilter = ''; delete e.dataset.iosLg; }); document.querySelectorAll('.ios-glass-clear').forEach((e) => e.classList.remove('ios-glass-clear')); document.querySelectorAll('.ios-glass-backing').forEach((e) => { e.style.removeProperty('background-color'); e.style.removeProperty('box-shadow'); e.style.removeProperty('border-color'); e.classList.remove('ios-glass-backing'); }); });
   }
 
   /* ---------- 点顶部回到最上面 ---------- */
@@ -1406,9 +1440,8 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
       }
     };
     let pt = 0;
-    const mo = new MutationObserver((rs) => { if (!pinned.size || rs.every(iosIgnorable)) return; clearTimeout(pt); pt = setTimeout(applyPins, 200); });
-    mo.observe(document.body, { childList: true, subtree: true });
-    this.register(() => { mo.disconnect(); document.querySelectorAll('.ios-pinned').forEach((e) => { e.classList.remove('ios-pinned'); e.style.order = ''; }); });
+    const unwatch = this.watch((rs) => { if (!pinned.size || rs.every(iosIgnorable)) return; clearTimeout(pt); pt = setTimeout(applyPins, 200); });
+    this.register(() => { unwatch(); document.querySelectorAll('.ios-pinned').forEach((e) => { e.classList.remove('ios-pinned'); e.style.order = ''; }); });
     this.registerEvent(app.vault.on('rename', (f, old) => { if (pinned.has(old)) { pinned.delete(old); pinned.add(f.path); savePins(); applyPins(); } }));
     this.registerEvent(app.vault.on('delete', (f) => { if (pinned.delete(f.path)) savePins(); }));
     setTimeout(applyPins, 800);

@@ -1,7 +1,7 @@
 {
 	"id": "more-tools",
 	"name": "More Tools",
-	"version": "1.13.0",
+	"version": "1.13.1",
 	"minAppVersion": "1.4.0",
 	"description": "Small reading and writing tools: fold a note down to its key sentences (picked word for word by an AI), add spaces between Chinese and English, and a nicer phone interface with bounce scrolling, swipe actions and liquid glass.",
 	"author": "luoluoVault",
