@@ -977,9 +977,35 @@ body.mt-psyche.bounce-on .workspace-leaf-content[data-type="markdown"] .markdown
 	}
 }
 
+/* Blink only after a pause: lit while you type, then a soft fade in and out, as on an iPhone. */
+body.mt-calm-blink .mt-caret,
+body.mt-calm-blink .mt-caret.mt-caret-alt {
+	animation: mt-caret-soft 1.1s ease-in-out infinite;
+}
+
+body.mt-calm-blink .mt-caret.is-moving {
+	animation: none;
+}
+
+@keyframes mt-caret-soft {
+	0%,
+	40% {
+		opacity: 1;
+	}
+	55%,
+	85% {
+		opacity: 0;
+	}
+	100% {
+		opacity: 1;
+	}
+}
+
 @media (prefers-reduced-motion: reduce) {
 	.mt-caret,
-	.mt-caret.mt-caret-alt {
+	.mt-caret.mt-caret-alt,
+	body.mt-calm-blink .mt-caret,
+	body.mt-calm-blink .mt-caret.mt-caret-alt {
 		transition: none;
 		animation: none;
 	}
