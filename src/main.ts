@@ -8,6 +8,7 @@ import { IosUi } from "./ios/ui";
 import { fadeInText, smoothCaret, typewriterScroll } from "./ios/motion";
 import { FocusMode, focusParagraph } from "./focus";
 import { colourSettingsList } from "./settings-icons";
+import { openParagraphMenu, paragraphMenu } from "./paragraph-menu";
 import { Sample, SampleKind } from "./settings-preview";
 
 // Obsidian stores its interface language in localStorage ("zh", "zh-TW", "en", ...).
@@ -112,6 +113,7 @@ export default class MoreToolsPlugin extends Plugin {
 
 		this.registerEditorExtension(this.iosExtensions);
 		this.registerEditorExtension(focusParagraph);
+		this.registerEditorExtension(paragraphMenu(this.app));
 		this.register(colourSettingsList(this.app, { use: () => this.settings.settingsUse, save: () => this.saveSoon() }));
 		await this.retireBounceScroll();
 		this.setIos(this.settings.ios);
@@ -215,8 +217,22 @@ export default class MoreToolsPlugin extends Plugin {
 			}),
 		);
 
+		this.addCommand({
+			id: "paragraph-menu",
+			name: "段落菜单",
+			icon: "pilcrow",
+			editorCallback: (editor) => this.paragraphMenuAtCursor(editor),
+		});
+
 		this.registerEvent(
 			this.app.workspace.on("editor-menu", (menu: Menu, editor: Editor) => {
+				menu.addItem((item) =>
+					item
+						.setTitle("段落菜单")
+						.setIcon("pilcrow")
+						// After this menu has closed, so the two do not overlap.
+						.onClick(() => window.setTimeout(() => this.paragraphMenuAtCursor(editor), 50)),
+				);
 				menu.addItem((item) =>
 					item
 						.setTitle(SPACING_NAME)
@@ -234,6 +250,15 @@ export default class MoreToolsPlugin extends Plugin {
 		document.body.removeClass("mt-calm-blink");
 		this.focus.destroy();
 		this.headerEls.forEach((el) => el.remove());
+	}
+
+	/** The 段落菜单 for the paragraph the cursor is in, beside the cursor. */
+	private paragraphMenuAtCursor(editor: Editor) {
+		const view = (editor as unknown as { cm?: EditorView }).cm;
+		if (!view) return;
+		const head = view.state.selection.main.head;
+		const c = view.coordsAtPos(head) ?? { left: 40, bottom: 120 };
+		openParagraphMenu(this.app, view, view.state.doc.lineAt(head).number, { x: c.left, y: c.bottom + 4 });
 	}
 
 	/** Focus mode writes in the editor, so a note in reading view switches to editing first. */

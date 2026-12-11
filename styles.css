@@ -1388,3 +1388,29 @@ body.bounce-on.is-mobile .mt-recent-group {
 		animation: none;
 	}
 }
+
+/* ---------- 段落菜单 (after Craft and Notion) ---------- */
+/* A thin bar in the left edge beside the paragraph the cursor is in: long-press there for its menu. */
+.mt-para-bar {
+	position: absolute;
+	top: 0;
+	left: 0;
+	z-index: 2;
+	width: 3px;
+	border-radius: 2px;
+	background: var(--ios-blue, var(--interactive-accent));
+	opacity: 0;
+	pointer-events: none;
+	transition: opacity 180ms ease, transform 160ms ease, height 160ms ease;
+}
+.mt-para-bar.is-shown {
+	opacity: .35;
+}
+body.mt-focus .mt-para-bar {
+	display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+	.mt-para-bar {
+		transition: none;
+	}
+}
