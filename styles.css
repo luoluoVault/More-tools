@@ -966,8 +966,20 @@ body.mt-psyche.bounce-on .workspace-leaf-content[data-type="markdown"] .markdown
 	}
 }
 
+/* The same blink under a second name: switching between the two starts it over from each new place. */
+.mt-caret.mt-caret-alt {
+	animation-name: mt-caret-blink-alt;
+}
+
+@keyframes mt-caret-blink-alt {
+	50% {
+		opacity: 0;
+	}
+}
+
 @media (prefers-reduced-motion: reduce) {
-	.mt-caret {
+	.mt-caret,
+	.mt-caret.mt-caret-alt {
 		transition: none;
 		animation: none;
 	}
