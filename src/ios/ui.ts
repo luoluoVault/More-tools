@@ -359,7 +359,7 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
     const done = () => { if (closing) kids.detach(); if (this.foldNow) this.foldNow(); };
     if (H < 1) { done(); return Promise.resolve(); }
     this.folderBusy.add(el);
-    // 「查看全部」那一行跟这一组一起出现/消失
+    // 「还有 N 项」那一行跟这一组一起出现/消失
     const row = el.querySelector(':scope > .ios-show-all-row');
     const extra = row ? row.offsetHeight : 0;
     // 最外面那张有底色、有圆角的卡片
@@ -375,7 +375,7 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
     const D = Math.max(1, Math.min(H, vb - kt + 40));
     const a = Math.min(from ?? (closing ? H : 0), D), b = closing ? 0 : D;
     const inner = (v) => v - H;                          // 卡片里、这一组下面的东西
-    const outer = (v) => v - H - X * (1 - v / D);        // 卡片外面的东西（连「查看全部」那一行一起）
+    const outer = (v) => v - H - X * (1 - v / D);        // 卡片外面的东西（连「还有 N 项」那一行一起）
     const opt = { duration: DUR, easing: SMOOTH, fill: 'forwards' };
     const anims = [];
     // 这一组的高度定住：动画期间 Obsidian 怎么改它的预留高度都不影响排版
@@ -491,7 +491,7 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
         if (badge.textContent !== t) badge.textContent = t;
       });
     };
-    // 文件夹太长：展开后只露前 8 篇，最下面一行「查看全部 N 篇」
+    // 文件夹太长：展开后只露前 8 行，最下面一行「还有 N 项」（全是笔记时写「还有 N 篇」）
     const LIMIT = 8;
     const showAll = new Set();
     const fold = () => {
@@ -534,9 +534,16 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
           });
           folder.appendChild(row);
         }
-        const f = this.app.vault.getAbstractFileByPath(path);
-        const total = f && f.children ? countIn(f) : items.length;
-        const txt = all ? '收起' : `查看全部 ${total} 篇`;
+        // 按钮上的数 = 点开后多出来的行数（文件夹也算一行），不是这个文件夹里一共有几篇
+        const hidden = items.slice(LIMIT);
+        const isNote = (it) => {
+          if (!it.classList.contains('nav-file')) return false;
+          const t = it.querySelector(':scope > .nav-file-title');
+          const p = t && t.getAttribute('data-path');
+          return !!p && /\.md$/i.test(p);
+        };
+        const unit = hidden.every(isNote) ? '篇' : '项';
+        const txt = all ? '收起' : `还有 ${hidden.length} ${unit}`;
         if (row.textContent !== txt) row.textContent = txt;
       });
     };
