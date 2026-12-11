@@ -1374,15 +1374,23 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
       if (!leaf) return null;
       return [...leaf.querySelectorAll('.cm-scroller, .markdown-preview-view')].find((e) => e.offsetParent && e.scrollTop > 0) || null;
     };
+    // 回顶途中手指一碰就停下：不然它会跟手指抢着滚，页面一抽一抽的
+    let running = 0;
+    const stop = () => { if (running) { cancelAnimationFrame(running); running = 0; } };
+    this.registerDomEvent(window, 'touchstart', stop, { capture: true, passive: true });
+    this.registerDomEvent(window, 'wheel', stop, { capture: true, passive: true });
+    this.register(stop);
     const toTop = (el) => {
+      stop();
+      if (reduceMotion()) { el.scrollTop = 0; return; }
       // iOS 回顶：先快后慢，约 0.5 秒
       const from = el.scrollTop, t0 = performance.now(), dur = Math.min(650, 300 + from / 20);
       const step = (now) => {
         const p = Math.min(1, (now - t0) / dur), k = 1 - Math.pow(1 - p, 4);
         el.scrollTop = from * (1 - k);
-        if (p < 1) requestAnimationFrame(step);
+        running = p < 1 ? requestAnimationFrame(step) : 0;
       };
-      requestAnimationFrame(step);
+      running = requestAnimationFrame(step);
     };
     this.registerDomEvent(window, 'click', (e) => {
       const t = e.target instanceof Element ? e.target : null;

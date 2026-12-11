@@ -15,6 +15,8 @@ export const smoothCaret = ViewPlugin.fromClass(
 		private el: HTMLElement;
 		private shown = false;
 		private queued = false;
+		private alt = false;
+		private glide = 0;
 
 		constructor(private view: EditorView) {
 			this.el = document.createElement("div");
@@ -30,6 +32,7 @@ export const smoothCaret = ViewPlugin.fromClass(
 		}
 
 		destroy() {
+			cancelAnimationFrame(this.glide);
 			this.el.remove();
 			this.view.dom.removeClass("mt-caret-on");
 			this.view.contentDOM.removeEventListener("compositionstart", this.queue);
@@ -63,20 +66,25 @@ export const smoothCaret = ViewPlugin.fromClass(
 				}
 				return;
 			}
-			// Appearing: straight to its place, not sliding in from where it last was.
-			if (!this.shown) el.style.transition = "none";
-			el.style.height = `${Math.round(m.h)}px`;
-			el.style.transform = `translate(${Math.round(m.x * 2) / 2}px, ${Math.round(m.y * 2) / 2}px)`;
+			const h = `${Math.round(m.h)}px`;
+			const t = `translate(${Math.round(m.x * 2) / 2}px, ${Math.round(m.y * 2) / 2}px)`;
+			if (this.shown && el.style.transform === t && el.style.height === h) return;
+			// Appearing: straight to its place, not sliding in from where it last was. The glide
+			// comes back a frame later, instead of by forcing the page to lay itself out again.
+			if (!this.shown) {
+				cancelAnimationFrame(this.glide);
+				el.style.transition = "none";
+				this.glide = requestAnimationFrame(() => (el.style.transition = ""));
+			}
+			if (el.style.height !== h) el.style.height = h;
+			el.style.transform = t;
 			// Lit while it moves; the blink starts over from each new place, as the browser's does.
-			el.style.animation = "none";
-			void el.offsetWidth;
-			el.style.animation = "";
+			// Two identical blinks take turns, so switching restarts it without a forced layout.
+			el.toggleClass("mt-caret-alt", (this.alt = !this.alt));
 			if (!this.shown) {
 				this.shown = true;
 				el.addClass("is-shown");
 				this.view.dom.addClass("mt-caret-on");
-				void el.offsetWidth;
-				el.style.transition = "";
 			}
 		}
 	},
@@ -95,41 +103,83 @@ const MOST = 40;
 export const fadeInText = ViewPlugin.fromClass(
 	class {
 		private runs: { from: number; to: number; t0: number }[] = [];
+		/** Text an input method is still composing (pinyin and the like); it fades once, when committed. */
+		private pending: { from: number; to: number } | null = null;
 		private frame = 0;
+		private later = 0;
+		private painted = "";
 		private names = Array.from({ length: STEPS }, (_, i) => `mt-fade-${i}`);
 
-		constructor(private view: EditorView) {}
+		constructor(private view: EditorView) {
+			view.contentDOM.addEventListener("compositionend", this.ended);
+		}
 
 		update(u: ViewUpdate) {
-			if (!u.docChanged || !hasHighlights() || reduceMotion()) return;
-			this.runs = this.runs
-				.map((r) => ({ ...r, from: u.changes.mapPos(r.from, 1), to: u.changes.mapPos(r.to, -1) }))
-				.filter((r) => r.to > r.from);
+			if (!u.docChanged) return;
+			if (!hasHighlights() || reduceMotion()) {
+				this.pending = null;
+				return;
+			}
+			const map = (r: { from: number; to: number }) => ({ from: u.changes.mapPos(r.from, 1), to: u.changes.mapPos(r.to, -1) });
+			this.runs = this.runs.map((r) => ({ ...r, ...map(r) })).filter((r) => r.to > r.from);
+			if (this.pending) {
+				const p = map(this.pending);
+				this.pending = p.to > p.from ? p : null;
+			}
 			const now = performance.now();
 			for (const tr of u.transactions) {
 				if (!tr.docChanged || !tr.isUserEvent("input.type")) continue;
+				const composing = tr.isUserEvent("input.type.compose");
 				tr.changes.iterChangedRanges((_fa, _ta, fb, tb) => {
-					if (tb > fb && tb - fb <= MOST) {
-						// Mapped through the later transactions of this update, if any.
-						let from = fb;
-						let to = tb;
-						for (const later of u.transactions.slice(u.transactions.indexOf(tr) + 1)) {
-							from = later.changes.mapPos(from, 1);
-							to = later.changes.mapPos(to, -1);
-						}
-						if (to > from) this.runs.push({ from, to, t0: now });
+					if (tb <= fb) return;
+					// Mapped through the later transactions of this update, if any.
+					let from = fb;
+					let to = tb;
+					for (const later of u.transactions.slice(u.transactions.indexOf(tr) + 1)) {
+						from = later.changes.mapPos(from, 1);
+						to = later.changes.mapPos(to, -1);
 					}
+					if (to <= from) return;
+					// While composing, every key replaces the word being built: fading each time
+					// would keep the whole word faint and flickering. Remember it and fade it once.
+					if (composing) this.pending = this.pending ? { from: Math.min(from, this.pending.from), to: Math.max(to, this.pending.to) } : { from, to };
+					else if (to - from <= MOST) this.runs.push({ from, to, t0: now });
 				}, true);
 			}
-			if (this.runs.length && !this.frame) this.frame = requestAnimationFrame(this.paint);
+			if (this.pending && !this.view.composing) this.commit(now);
+			this.kick();
 		}
 
 		destroy() {
+			this.view.contentDOM.removeEventListener("compositionend", this.ended);
 			cancelAnimationFrame(this.frame);
+			clearTimeout(this.later);
 			this.clear();
 		}
 
+		/** The input method's last change can land just before or just after compositionend. */
+		private ended = () => {
+			clearTimeout(this.later);
+			this.later = window.setTimeout(() => {
+				if (this.pending && !this.view.composing) {
+					this.commit(performance.now());
+					this.kick();
+				}
+			}, 0);
+		};
+
+		private commit(now: number) {
+			const p = this.pending;
+			this.pending = null;
+			if (p && p.to > p.from && p.to - p.from <= MOST) this.runs.push({ ...p, t0: now });
+		}
+
+		private kick() {
+			if (this.runs.length && !this.frame) this.frame = requestAnimationFrame(this.paint);
+		}
+
 		private clear() {
+			this.painted = "";
 			const hl = (CSS as unknown as { highlights?: Map<string, unknown> }).highlights;
 			if (hl) for (const n of this.names) hl.delete(n);
 		}
@@ -137,21 +187,26 @@ export const fadeInText = ViewPlugin.fromClass(
 		private paint = (now: number) => {
 			this.frame = 0;
 			this.runs = this.runs.filter((r) => now - r.t0 < FADE_MS);
-			const groups: StaticRange[][] = this.names.map(() => []);
 			const len = this.view.state.doc.length;
-			for (const r of this.runs) {
-				const step = Math.min(STEPS - 1, Math.floor(((now - r.t0) / FADE_MS) * STEPS));
-				try {
-					const a = this.view.domAtPos(Math.min(r.from, len));
-					const b = this.view.domAtPos(Math.min(r.to, len));
-					groups[step].push(new StaticRange({ startContainer: a.node, startOffset: a.offset, endContainer: b.node, endOffset: b.offset }));
-				} catch {
-					// not drawn (off screen, inside a widget): nothing to colour
-				}
+			const steps = this.runs.map((r) => Math.min(STEPS - 1, Math.floor(((now - r.t0) / FADE_MS) * STEPS)));
+			// Eight steps over 240 ms: most frames change nothing, so they repaint nothing.
+			const key = this.runs.map((r, i) => `${steps[i]}:${r.from}-${r.to}`).join(",");
+			if (key !== this.painted) {
+				this.painted = key;
+				const groups: StaticRange[][] = this.names.map(() => []);
+				this.runs.forEach((r, i) => {
+					try {
+						const a = this.view.domAtPos(Math.min(r.from, len));
+						const b = this.view.domAtPos(Math.min(r.to, len));
+						groups[steps[i]].push(new StaticRange({ startContainer: a.node, startOffset: a.offset, endContainer: b.node, endOffset: b.offset }));
+					} catch {
+						// not drawn (off screen, inside a widget): nothing to colour
+					}
+				});
+				const hl = (CSS as unknown as { highlights: Map<string, unknown> }).highlights;
+				const H = (window as unknown as { Highlight: new (...r: StaticRange[]) => unknown }).Highlight;
+				this.names.forEach((n, i) => (groups[i].length ? hl.set(n, new H(...groups[i])) : hl.delete(n)));
 			}
-			const hl = (CSS as unknown as { highlights: Map<string, unknown> }).highlights;
-			const H = (window as unknown as { Highlight: new (...r: StaticRange[]) => unknown }).Highlight;
-			this.names.forEach((n, i) => (groups[i].length ? hl.set(n, new H(...groups[i])) : hl.delete(n)));
 			if (this.runs.length) this.frame = requestAnimationFrame(this.paint);
 		};
 	},

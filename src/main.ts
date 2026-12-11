@@ -20,6 +20,10 @@ interface Settings {
 	psyche: boolean;
 	/** The phone interface and note styling merged in from the bounce-scroll plugin. */
 	ios: boolean;
+	/** With the phone interface: the caret glides from place to place. */
+	caretGlide: boolean;
+	/** With the phone interface: text you type fades in. */
+	textFade: boolean;
 	/** Notes pinned to the top of their folder by swiping right in the file list. */
 	pinned: string[];
 	/** Obsidian's API version at the last start, to run the health check after an update. */
@@ -39,6 +43,8 @@ const DEFAULTS: Settings = {
 	model: "deepseek-chat",
 	psyche: true,
 	ios: true,
+	caretGlide: true,
+	textFade: true,
 	pinned: [],
 	lastLevel: 2,
 	folded: {},
@@ -187,15 +193,22 @@ export default class MoreToolsPlugin extends Plugin {
 		if (on && !this.ui) {
 			this.ui = new IosUi(this);
 			this.addChild(this.ui);
-			// Lets the text run on behind the keyboard toolbar and still scroll clear of it.
-			if (Platform.isMobile) this.iosExtensions.push(EditorView.scrollMargins.of(() => ({ bottom: 60 })));
-			// The caret glides and typed text fades in.
-			this.iosExtensions.push(smoothCaret, fadeInText);
 		} else if (!on && this.ui) {
 			this.removeChild(this.ui);
 			this.ui = null;
-			this.iosExtensions.length = 0;
 		} else return;
+		this.setEditorMotion();
+	}
+
+	/** Rebuilds the phone interface's editor extensions after it or one of its motions is switched. */
+	setEditorMotion() {
+		this.iosExtensions.length = 0;
+		if (this.ui) {
+			// Lets the text run on behind the keyboard toolbar and still scroll clear of it.
+			if (Platform.isMobile) this.iosExtensions.push(EditorView.scrollMargins.of(() => ({ bottom: 60 })));
+			if (this.settings.caretGlide) this.iosExtensions.push(smoothCaret);
+			if (this.settings.textFade) this.iosExtensions.push(fadeInText);
+		}
 		this.app.workspace.updateOptions();
 	}
 
@@ -351,6 +364,28 @@ class MoreToolsSettingTab extends PluginSettingTab {
 				t.setValue(this.plugin.settings.ios).onChange((v) => {
 					this.plugin.settings.ios = v;
 					this.plugin.setIos(v);
+					this.plugin.saveSoon();
+				}),
+			);
+
+		new Setting(containerEl)
+			.setName("光标滑动")
+			.setDesc("打字和点按时，光标滑到新位置，而不是一下跳过去。要先打开「更好的页面」。")
+			.addToggle((t) =>
+				t.setValue(this.plugin.settings.caretGlide).onChange((v) => {
+					this.plugin.settings.caretGlide = v;
+					this.plugin.setEditorMotion();
+					this.plugin.saveSoon();
+				}),
+			);
+
+		new Setting(containerEl)
+			.setName("文字淡入")
+			.setDesc("打出来的字从浅到深显出来。用输入法打中文时，选好字上屏后才淡入。要先打开「更好的页面」。")
+			.addToggle((t) =>
+				t.setValue(this.plugin.settings.textFade).onChange((v) => {
+					this.plugin.settings.textFade = v;
+					this.plugin.setEditorMotion();
 					this.plugin.saveSoon();
 				}),
 			);
