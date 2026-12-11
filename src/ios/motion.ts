@@ -19,6 +19,7 @@ export const smoothCaret = ViewPlugin.fromClass(
 		private alt = false;
 		private glide = 0;
 		private still = 0;
+		private y = 0;
 
 		constructor(private view: EditorView) {
 			this.el = document.createElement("div");
@@ -74,9 +75,13 @@ export const smoothCaret = ViewPlugin.fromClass(
 			const h = `${Math.round(m.h)}px`;
 			const t = `translate(${Math.round(m.x * 2) / 2}px, ${Math.round(m.y * 2) / 2}px)`;
 			if (this.shown && el.style.transform === t && el.style.height === h) return;
+			// Gliding across lines (after Enter, or deleting back to the line above) draws a
+			// diagonal streak across the text; the caret goes straight to its new line instead.
+			const jump = !this.shown || Math.abs(m.y - this.y) > m.h / 2;
+			this.y = m.y;
 			// Appearing: straight to its place, not sliding in from where it last was. The glide
 			// comes back a frame later, instead of by forcing the page to lay itself out again.
-			if (!this.shown) {
+			if (jump) {
 				cancelAnimationFrame(this.glide);
 				el.style.transition = "none";
 				this.glide = requestAnimationFrame(() => (el.style.transition = ""));
@@ -239,14 +244,27 @@ const TYPEWRITER_AT = 0.55;
 const typewriter = ViewPlugin.fromClass(
 	class {
 		private queued = false;
+		private frame = 0;
 
 		constructor(private view: EditorView) {}
 
 		update(u: ViewUpdate) {
 			if (!u.docChanged || this.queued || !u.view.hasFocus || !u.state.selection.main.empty) return;
-			if (!u.transactions.some((tr) => tr.docChanged && (tr.isUserEvent("input") || tr.isUserEvent("delete")))) return;
+			// Enter can come from the editor's own keymap or Obsidian's (lists, indents) without
+			// an input label; it always asks to keep the caret in view.
+			if (!u.transactions.some((tr) => tr.docChanged && (tr.isUserEvent("input") || tr.isUserEvent("delete") || tr.scrollIntoView))) return;
 			this.queued = true;
-			this.view.requestMeasure({ read: (v) => this.read(v), write: (d) => this.write(d) });
+			// The editor scrolls the caret into view itself, after this update's measuring. Measuring
+			// in the same pass saw the page before that scroll, so the two scrolls added up or
+			// cancelled each other and the page jumped on a new line. Wait for the next frame.
+			this.frame = requestAnimationFrame(() => {
+				this.frame = 0;
+				this.view.requestMeasure({ read: (v) => this.read(v), write: (d) => this.write(d) });
+			});
+		}
+
+		destroy() {
+			cancelAnimationFrame(this.frame);
 		}
 
 		private read(view: EditorView) {
