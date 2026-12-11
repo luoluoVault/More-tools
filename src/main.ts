@@ -70,6 +70,12 @@ export default class MoreToolsPlugin extends Plugin {
 
 		this.restoreViewDefaults();
 
+		// A phone can close Obsidian in the background without unloading plugins: save what is
+		// waiting as soon as the app leaves the screen.
+		this.registerDomEvent(document, "visibilitychange", () => {
+			if (document.visibilityState === "hidden") this.saveNow();
+		});
+
 		document.body.toggleClass("mt-psyche", this.settings.psyche);
 
 		this.fold = createFold(this);
@@ -170,6 +176,8 @@ export default class MoreToolsPlugin extends Plugin {
 	}
 
 	onunload() {
+		// A change made in the last second would otherwise be lost.
+		this.saveNow();
 		document.body.removeClass("mt-psyche");
 		this.headerEls.forEach((el) => el.remove());
 	}
@@ -269,7 +277,23 @@ export default class MoreToolsPlugin extends Plugin {
 		this.saveSoon();
 	}
 
-	saveSoon = debounce(() => this.saveData(this.settings), 1000, true);
+	/** Something changed since the last save. */
+	private unsaved = false;
+	private saveLater = debounce(() => this.saveNow(), 1000, true);
+
+	/** Saves the settings a second after the last change. */
+	saveSoon = () => {
+		this.unsaved = true;
+		this.saveLater();
+	};
+
+	/** Saves at once if anything is waiting to be saved. */
+	saveNow() {
+		if (!this.unsaved) return;
+		this.unsaved = false;
+		this.saveLater.cancel();
+		this.saveData(this.settings).catch((e) => console.error(e));
+	}
 
 	/** Spaces the selected lines, or the whole note when nothing is selected. Undo reverts it in one step. */
 	private addSpacing(editor: Editor) {

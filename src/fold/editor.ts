@@ -38,11 +38,17 @@ interface FoldState {
 	noKey: boolean;
 	deco: DecorationSet;
 	hidden: DecorationSet;
+	/** Typed into since `blocks` was made: the folds are only shifted along until typing pauses. */
+	stale: boolean;
 }
 
 export const setFold = StateEffect.define<Partial<Pick<FoldState, "on" | "level" | "quiz">>>();
 const setLoading = StateEffect.define<{ loading: boolean; status: Status | null; noKey?: boolean }>();
 const picksChanged = StateEffect.define<null>();
+/** Typing has paused: split the note into blocks again. */
+const reparse = StateEffect.define<null>();
+/** How long typing must pause before the note is split again. */
+const REPARSE_MS = 300;
 
 const hideInline = Decoration.replace({});
 const hideBlock = Decoration.replace({ block: true });
@@ -164,6 +170,7 @@ export function createFold(host: FoldHost): Fold {
 			noKey: false,
 			deco: Decoration.none,
 			hidden: Decoration.none,
+			stale: false,
 		}),
 		update(v, tr) {
 			let next = v;
@@ -176,16 +183,23 @@ export function createFold(host: FoldHost): Fold {
 				} else if (e.is(setLoading)) {
 					if (e.value.noKey !== undefined && e.value.noKey !== next.noKey) redo = true;
 					next = { ...next, ...e.value };
-				} else if (e.is(picksChanged)) {
+				} else if (e.is(picksChanged) || e.is(reparse)) {
 					redo = true;
 				}
 			}
 			if (!next.on) {
-				return next === v ? v : { ...next, blocks: [], deco: Decoration.none, hidden: Decoration.none };
+				return next === v ? v : { ...next, blocks: [], deco: Decoration.none, hidden: Decoration.none, stale: false };
 			}
-			if (tr.docChanged || (redo && v.blocks.length === 0 && !v.on)) {
+			// Typing: splitting the whole note again on every key made typing lag in long notes.
+			// The folds are only shifted along with the text; the note is split again once typing
+			// pauses (the editor plugin below asks for that), or at once when anything else happens.
+			const typing = tr.docChanged && (tr.isUserEvent("input") || tr.isUserEvent("delete"));
+			if (typing && !redo) {
+				return { ...next, stale: true, deco: next.deco.map(tr.changes), hidden: next.hidden.map(tr.changes) };
+			}
+			if (tr.docChanged || (redo && v.blocks.length === 0 && !v.on) || (next.stale && (redo || tr.selection))) {
 				const blocks = parseBlocks(tr.state.doc.toString());
-				next = { ...next, blocks };
+				next = { ...next, blocks, stale: false };
 				redo = true;
 			}
 			if (tr.selection) redo = true;
@@ -344,6 +358,7 @@ export function createFold(host: FoldHost): Fold {
 	class FoldPlugin implements PluginValue {
 		private path: string | null = null;
 		private timer = 0;
+		private parseTimer = 0;
 		private inflight = false;
 		private wheelAcc = 0;
 		private wheelLast = 0;
@@ -361,8 +376,17 @@ export function createFold(host: FoldHost): Fold {
 			const before = u.startState.field(field);
 			const fs = u.state.field(field);
 			// Text was hidden or shown (a level, a paragraph opened by the cursor, the AI's picks,
-			// 自测): the lines glide to their new place. Typing is left alone.
-			if (!u.docChanged && (before.on !== fs.on || !sameRanges(before.hidden, fs.hidden))) glideFrom(this.view);
+			// 自测): the lines glide to their new place. Typing is left alone, and so is the catching up
+			// after a pause in typing.
+			const caughtUp = u.transactions.some((t) => t.effects.some((e) => e.is(reparse)));
+			if (!u.docChanged && !caughtUp && (before.on !== fs.on || !sameRanges(before.hidden, fs.hidden))) glideFrom(this.view);
+			// Typed into: split the note again once typing has paused for a moment.
+			if (u.docChanged && fs.stale) {
+				window.clearTimeout(this.parseTimer);
+				this.parseTimer = window.setTimeout(() => {
+					if (this.view.state.field(field).stale) this.view.dispatch({ effects: reparse.of(null) });
+				}, REPARSE_MS);
+			}
 			this.syncFile();
 			if (u.docChanged) pinned.delete(this.view);
 			if (this.path && (before.on !== fs.on || before.level !== fs.level)) {
@@ -376,6 +400,7 @@ export function createFold(host: FoldHost): Fold {
 
 		destroy() {
 			window.clearTimeout(this.timer);
+			window.clearTimeout(this.parseTimer);
 			this.view.scrollDOM.removeEventListener("scroll", this.onScroll);
 			this.view.scrollDOM.removeEventListener("wheel", this.onWheel);
 			this.view.dom.removeEventListener("touchstart", this.onTouchStart);
@@ -403,6 +428,11 @@ export function createFold(host: FoldHost): Fold {
 			const view = this.view;
 			const fs = view.state.field(field);
 			if (!fs.on || this.inflight) return;
+			// The blocks are behind the text until typing pauses: ask once they have caught up.
+			if (fs.stale) {
+				this.schedule(REPARSE_MS + 100);
+				return;
+			}
 			const todo = new Map<string, Unit>();
 			for (const b of fs.blocks) {
 				const units = b.kind === "para" ? [b.unit] : b.kind === "list" ? b.items.map((it) => it.unit) : [];
