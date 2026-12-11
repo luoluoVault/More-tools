@@ -7,6 +7,7 @@ import type { Pick } from "./fold/ai";
 import { IosUi } from "./ios/ui";
 import { fadeInText, smoothCaret, typewriterScroll } from "./ios/motion";
 import { FocusMode, focusParagraph } from "./focus";
+import { colourSettingsList } from "./settings-icons";
 import { Sample, SampleKind } from "./settings-preview";
 
 // Obsidian stores its interface language in localStorage ("zh", "zh-TW", "en", ...).
@@ -108,6 +109,7 @@ export default class MoreToolsPlugin extends Plugin {
 
 		this.registerEditorExtension(this.iosExtensions);
 		this.registerEditorExtension(focusParagraph);
+		this.register(colourSettingsList(this.app));
 		await this.retireBounceScroll();
 		this.setIos(this.settings.ios);
 		this.addCommand({
