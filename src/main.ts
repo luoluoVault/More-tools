@@ -411,7 +411,7 @@ class MoreToolsSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName("光标滑动")
-			.setDesc("打字和点按时，光标滑到新位置，而不是一下跳过去。要先打开「更好的页面」。")
+			.setDesc("打字和点按时，光标滑到新位置，而不是一下跳过去；用输入法打中文时也一样。要先打开「更好的页面」。")
 			.addToggle((t) =>
 				t.setValue(this.plugin.settings.caretGlide).onChange((v) => {
 					this.plugin.settings.caretGlide = v;
