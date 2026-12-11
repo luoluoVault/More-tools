@@ -57,6 +57,9 @@ const DEFAULTS: Settings = {
 	picks: {},
 };
 
+/** AI picks kept in the settings file, about 40 bytes each. */
+const MAX_PICKS = 3000;
+
 export default class MoreToolsPlugin extends Plugin {
 	settings: Settings = { ...DEFAULTS };
 	cache = new Map<string, Pick>();
@@ -75,6 +78,10 @@ export default class MoreToolsPlugin extends Plugin {
 		for (const [hash, [key, core, spine]] of Object.entries(this.settings.picks)) {
 			if (spine === undefined) delete this.settings.picks[hash];
 			else this.cache.set(hash, { key, core, spine: spine === 1 });
+		}
+		if (this.cache.size > MAX_PICKS) {
+			this.prunePicks();
+			this.saveSoon();
 		}
 		// The 标题 level (4) is gone: notes left there open at 骨架.
 		if ((this.settings.lastLevel as number) > 3) this.settings.lastLevel = 3;
@@ -293,10 +300,35 @@ export default class MoreToolsPlugin extends Plugin {
 
 	addPicks(picks: Map<string, Pick>) {
 		for (const [hash, pick] of picks) {
+			this.cache.delete(hash);
 			this.cache.set(hash, pick);
 			this.settings.picks[hash] = [pick.key, pick.core, pick.spine ? 1 : 0];
 		}
+		this.prunePicks();
 		this.saveSoon();
+	}
+
+	/** Paragraphs in the note being read: move their picks to the back of the line, so the
+	 *  ones cleared out first are those no open note has used for the longest time. */
+	touchPicks(hashes: string[]) {
+		for (const hash of hashes) {
+			const pick = this.cache.get(hash);
+			if (!pick) continue;
+			this.cache.delete(hash);
+			this.cache.set(hash, pick);
+		}
+	}
+
+	/** Every edit to a paragraph leaves its old pick behind. Keep the newest MAX_PICKS so the
+	 *  settings file stops growing; a paragraph whose pick was cleared out is simply asked again. */
+	private prunePicks() {
+		let extra = this.cache.size - MAX_PICKS;
+		if (extra <= 0) return;
+		for (const hash of this.cache.keys()) {
+			if (extra-- <= 0) break;
+			this.cache.delete(hash);
+			delete this.settings.picks[hash];
+		}
 	}
 
 	/** Something changed since the last save. */

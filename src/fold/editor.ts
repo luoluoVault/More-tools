@@ -16,6 +16,8 @@ export interface FoldHost {
 	cache: Map<string, SentencePick>;
 	settings: { apiKey: string; baseUrl: string; model: string; lastLevel: Level };
 	addPicks(picks: Map<string, SentencePick>): void;
+	/** These picks are still in use: keep them when old ones are cleared out. */
+	touchPicks(hashes: string[]): void;
 	openSettings(): void;
 	/** The level a note was last left folded at, or null if it was not folded. */
 	foldedLevel(path: string): Level | null;
@@ -360,6 +362,8 @@ export function createFold(host: FoldHost): Fold {
 		private timer = 0;
 		private parseTimer = 0;
 		private inflight = false;
+		/** Asked for while the AI was still answering: ask again once it is done. */
+		private again = false;
 		private wheelAcc = 0;
 		private wheelLast = 0;
 		private pinchBase = 0;
@@ -427,17 +431,27 @@ export function createFold(host: FoldHost): Fold {
 		private async fetch() {
 			const view = this.view;
 			const fs = view.state.field(field);
-			if (!fs.on || this.inflight) return;
+			if (!fs.on) return;
+			// A paragraph edited while the AI is still answering would otherwise wait (grey) for good.
+			if (this.inflight) {
+				this.again = true;
+				return;
+			}
 			// The blocks are behind the text until typing pauses: ask once they have caught up.
 			if (fs.stale) {
 				this.schedule(REPARSE_MS + 100);
 				return;
 			}
 			const todo = new Map<string, Unit>();
+			const used: string[] = [];
 			for (const b of fs.blocks) {
 				const units = b.kind === "para" ? [b.unit] : b.kind === "list" ? b.items.map((it) => it.unit) : [];
-				for (const u of units) if (!host.cache.has(u.hash)) todo.set(u.hash, u);
+				for (const u of units) {
+					if (host.cache.has(u.hash)) used.push(u.hash);
+					else todo.set(u.hash, u);
+				}
 			}
+			host.touchPicks(used);
 			if (todo.size === 0) {
 				if (fs.status || fs.noKey) view.dispatch({ effects: setLoading.of({ loading: false, status: null, noKey: false }) });
 				return;
@@ -461,6 +475,10 @@ export function createFold(host: FoldHost): Fold {
 				view.dispatch({ effects: picksChanged.of(null) });
 			});
 			this.inflight = false;
+			if (this.again) {
+				this.again = false;
+				this.schedule(300);
+			}
 			const status: Status | null =
 				missing > 0
 					? { text: `有 ${missing} 段 AI 没挑出来${error ? `：${error}` : ""}`, action: { label: "重试", run: () => this.fetch() } }

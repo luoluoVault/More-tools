@@ -1513,8 +1513,16 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
           app.workspace.trigger('file-menu', m, file, 'file-explorer-context-menu', null);
           m.showAtPosition({ x: r.left, y: r.bottom });
         });
-        btn('mod-del', '删除', 'trash-2', async () => {
+        btn('mod-del', '删除', 'trash-2', async (b) => {
           if (!(file instanceof TFile)) { closeOpen(false); return; }
+          // 先点一下只是确认：红色铺开、字变成「确认删除」，再点一下才真的删（误触不会丢文件）
+          if (!o.armed) {
+            o.armed = true;
+            o.actions.classList.add('is-confirm');
+            const lb = b.querySelector('.ios-swipe-lb'); if (lb) lb.textContent = '确认删除';
+            try { navigator.vibrate && navigator.vibrate(8); } catch (err) { /* 不支持就算了 */ }
+            return;
+          }
           // 像 iOS：这一行往左滑出去、红色「删除」铺满整行，接着这一行收起来，下面的行补上
           const item = o.item;
           let gone = null;

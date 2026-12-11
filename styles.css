@@ -200,7 +200,8 @@ body.bounce-on .workspace-drawer-inner > .workspace-drawer-header { order: -1; m
 /* 文件夹展开/收起时小三角跟这一组同样的节奏转 */
 body.bounce-on .nav-files-container .collapse-icon svg.svg-icon { transition: transform .42s linear(0, 0.0207, 0.0713, 0.1392, 0.2158, 0.2951, 0.3732, 0.4476, 0.5167, 0.5797, 0.6365, 0.6871, 0.7317, 0.7707, 0.8047, 0.8341, 0.8595, 0.8812, 0.8998, 0.9156, 0.9291, 0.9405, 0.9501, 0.9583, 0.9651, 0.9709, 0.9757, 0.9798, 0.9832, 0.9860, 0.9884, 0.9903, 0.9920, 0.9934, 0.9945, 0.9954, 0.9962, 0.9969, 0.9974, 0.9979, 1); }
 @media (prefers-reduced-motion: reduce) { body.bounce-on .nav-files-container .collapse-icon svg.svg-icon { transition: none; } }
-.ios-swipe-actions.is-deleting .ios-swipe-btn.mod-more { flex: 0 0 0; }
+.ios-swipe-actions.is-deleting .ios-swipe-btn.mod-more,
+.ios-swipe-actions.is-confirm .ios-swipe-btn.mod-more { flex: 0 0 0; }
 .ios-swipe-btn { transition: flex-grow 300ms cubic-bezier(.25,1,.5,1), flex-basis 300ms cubic-bezier(.25,1,.5,1), filter 80ms; }
 .theme-light .ios-swipe-btn.mod-pin  { background-color: #FF9500 !important; }
 .theme-light .ios-swipe-btn.mod-del  { background-color: #FF3B30 !important; }
