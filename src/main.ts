@@ -5,7 +5,7 @@ import { EditorView } from "@codemirror/view";
 import { Fold, Level, createFold } from "./fold/editor";
 import type { Pick } from "./fold/ai";
 import { IosUi } from "./ios/ui";
-import { fadeInText, smoothCaret } from "./ios/motion";
+import { fadeInText, smoothCaret, typewriterScroll } from "./ios/motion";
 
 // Obsidian stores its interface language in localStorage ("zh", "zh-TW", "en", ...).
 const lang = window.localStorage.getItem("language") ?? "en";
@@ -24,6 +24,10 @@ interface Settings {
 	caretGlide: boolean;
 	/** With the phone interface: text you type fades in. */
 	textFade: boolean;
+	/** With the caret glide: the caret stays lit while typing and blinks softly after a pause. */
+	calmBlink: boolean;
+	/** With the phone interface: the line being written stays a little below the middle of the screen. */
+	typewriter: boolean;
 	/** Notes pinned to the top of their folder by swiping right in the file list. */
 	pinned: string[];
 	/** Obsidian's API version at the last start, to run the health check after an update. */
@@ -45,6 +49,8 @@ const DEFAULTS: Settings = {
 	ios: true,
 	caretGlide: true,
 	textFade: true,
+	calmBlink: true,
+	typewriter: true,
 	pinned: [],
 	lastLevel: 2,
 	folded: {},
@@ -185,6 +191,7 @@ export default class MoreToolsPlugin extends Plugin {
 		// A change made in the last second would otherwise be lost.
 		this.saveNow();
 		document.body.removeClass("mt-psyche");
+		document.body.removeClass("mt-calm-blink");
 		this.headerEls.forEach((el) => el.remove());
 	}
 
@@ -208,7 +215,9 @@ export default class MoreToolsPlugin extends Plugin {
 			if (Platform.isMobile) this.iosExtensions.push(EditorView.scrollMargins.of(() => ({ bottom: 60 })));
 			if (this.settings.caretGlide) this.iosExtensions.push(smoothCaret);
 			if (this.settings.textFade) this.iosExtensions.push(fadeInText);
+			if (this.settings.typewriter) this.iosExtensions.push(typewriterScroll);
 		}
+		document.body.toggleClass("mt-calm-blink", !!this.ui && this.settings.caretGlide && this.settings.calmBlink);
 		this.app.workspace.updateOptions();
 	}
 
@@ -385,6 +394,28 @@ class MoreToolsSettingTab extends PluginSettingTab {
 			.addToggle((t) =>
 				t.setValue(this.plugin.settings.textFade).onChange((v) => {
 					this.plugin.settings.textFade = v;
+					this.plugin.setEditorMotion();
+					this.plugin.saveSoon();
+				}),
+			);
+
+		new Setting(containerEl)
+			.setName("光标停手才闪")
+			.setDesc("打字时光标一直亮着，停手半秒后才柔和地一明一暗。要先打开「光标滑动」。")
+			.addToggle((t) =>
+				t.setValue(this.plugin.settings.calmBlink).onChange((v) => {
+					this.plugin.settings.calmBlink = v;
+					this.plugin.setEditorMotion();
+					this.plugin.saveSoon();
+				}),
+			);
+
+		new Setting(containerEl)
+			.setName("打字机滚动")
+			.setDesc("打字时，正在写的那一行停在屏幕中间偏下，不再贴着键盘往下挤；写到笔记末尾也能往上走。要先打开「更好的页面」。")
+			.addToggle((t) =>
+				t.setValue(this.plugin.settings.typewriter).onChange((v) => {
+					this.plugin.settings.typewriter = v;
 					this.plugin.setEditorMotion();
 					this.plugin.saveSoon();
 				}),

@@ -1,7 +1,8 @@
 // Two small motions in the editor, after the DeepSeek Harness theme "dsh-claude-style" (MIT):
 // the caret glides to where it goes, and text you type fades in.
 
-import { EditorView, ViewPlugin, ViewUpdate } from "@codemirror/view";
+import { Extension } from "@codemirror/state";
+import { EditorView, ViewPlugin, ViewUpdate, scrollPastEnd } from "@codemirror/view";
 
 const reduceMotion = () => !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
@@ -17,6 +18,7 @@ export const smoothCaret = ViewPlugin.fromClass(
 		private queued = false;
 		private alt = false;
 		private glide = 0;
+		private still = 0;
 
 		constructor(private view: EditorView) {
 			this.el = document.createElement("div");
@@ -33,6 +35,7 @@ export const smoothCaret = ViewPlugin.fromClass(
 
 		destroy() {
 			cancelAnimationFrame(this.glide);
+			clearTimeout(this.still);
 			this.el.remove();
 			this.view.dom.removeClass("mt-caret-on");
 			this.view.contentDOM.removeEventListener("compositionstart", this.queue);
@@ -59,6 +62,8 @@ export const smoothCaret = ViewPlugin.fromClass(
 		private write(m: { x: number; y: number; h: number } | null) {
 			const el = this.el;
 			if (!m) {
+				clearTimeout(this.still);
+				el.removeClass("is-moving");
 				if (this.shown) {
 					this.shown = false;
 					el.removeClass("is-shown");
@@ -81,6 +86,11 @@ export const smoothCaret = ViewPlugin.fromClass(
 			// Lit while it moves; the blink starts over from each new place, as the browser's does.
 			// Two identical blinks take turns, so switching restarts it without a forced layout.
 			el.toggleClass("mt-caret-alt", (this.alt = !this.alt));
+			// "Blink only after a pause" (body.mt-calm-blink): lit while moving, blinking softly
+			// once it has stood still for half a second.
+			el.addClass("is-moving");
+			clearTimeout(this.still);
+			this.still = window.setTimeout(() => el.removeClass("is-moving"), CALM_MS);
 			if (!this.shown) {
 				this.shown = true;
 				el.addClass("is-shown");
@@ -89,6 +99,9 @@ export const smoothCaret = ViewPlugin.fromClass(
 		}
 	},
 );
+
+/** How long the caret must stand still before it starts to blink, with "blink only after a pause". */
+const CALM_MS = 500;
 
 const FADE_MS = 240;
 const STEPS = 8;
@@ -213,3 +226,49 @@ export const fadeInText = ViewPlugin.fromClass(
 );
 
 const hasHighlights = () => typeof CSS !== "undefined" && "highlights" in CSS && typeof (window as unknown as { Highlight?: unknown }).Highlight === "function";
+
+/** Where the line being written stays, as a share of the visible text area from its top. */
+const TYPEWRITER_AT = 0.55;
+
+/**
+ * Typewriter scrolling: while you type, the line being written does not sink down to the
+ * keyboard. Once it goes below a little past the middle of what you can see, the page glides
+ * up to bring it back there. Only typing moves the page; tapping elsewhere or scrolling does
+ * not, and it never pulls the page down when you write near the top.
+ */
+const typewriter = ViewPlugin.fromClass(
+	class {
+		private queued = false;
+
+		constructor(private view: EditorView) {}
+
+		update(u: ViewUpdate) {
+			if (!u.docChanged || this.queued || !u.view.hasFocus || !u.state.selection.main.empty) return;
+			if (!u.transactions.some((tr) => tr.docChanged && (tr.isUserEvent("input") || tr.isUserEvent("delete")))) return;
+			this.queued = true;
+			this.view.requestMeasure({ read: (v) => this.read(v), write: (d) => this.write(d) });
+		}
+
+		private read(view: EditorView) {
+			this.queued = false;
+			const c = view.coordsAtPos(view.state.selection.main.head, -1) ?? view.coordsAtPos(view.state.selection.main.head, 1);
+			if (!c) return 0;
+			const box = view.scrollDOM.getBoundingClientRect();
+			// With the keyboard up, what you can see may end above the editor's own bottom.
+			const vv = window.visualViewport;
+			const bottom = Math.min(box.bottom, vv ? vv.offsetTop + vv.height : box.bottom);
+			if (bottom - box.top < 120) return 0;
+			const target = box.top + (bottom - box.top) * TYPEWRITER_AT;
+			const d = c.bottom - target;
+			return d > 4 ? d : 0;
+		}
+
+		private write(d: number) {
+			if (!d) return;
+			this.view.scrollDOM.scrollBy({ top: d, behavior: reduceMotion() ? "auto" : "smooth" });
+		}
+	},
+);
+
+/** Typewriter scrolling, with room after the last line so the end of a note can rise too. */
+export const typewriterScroll: Extension = [typewriter, scrollPastEnd()];
