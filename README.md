@@ -23,6 +23,10 @@ The focus button at the top right of every note (or 「专注写作」 in the co
 
 The settings page is laid out like iPhone Settings, and each typing switch has a small moving sample that changes when you flip it.
 
+## 段落菜单
+
+After Craft and Notion: on a phone, long-press the left edge of the page beside a paragraph (a thin bar there marks the paragraph the cursor is in) for a menu to turn it into to-dos, copy it, move it to another note, move it up or down, select it or delete it. Long-pressing the text itself still selects words. The same menu is in the editor menu and the command palette (「段落菜单」), so it can also go on the toolbar above the keyboard.
+
 ## 折叠阅读
 
 Fold a note right in the editor: read and edit in the same place. Tap the layers icon at the top of a note (or run 「折叠阅读：开 / 关」); a small bar appears above the note:
