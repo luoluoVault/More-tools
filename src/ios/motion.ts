@@ -9,7 +9,9 @@ const reduceMotion = () => !!window.matchMedia?.("(prefers-reduced-motion: reduc
 /**
  * The caret glides from place to place (80 ms) instead of jumping. The browser's caret cannot be
  * animated, so it is made transparent and one is drawn in its place. Whenever the drawn one
- * cannot be placed (text selected, a word being composed, no focus), the browser's own is back.
+ * cannot be placed (text selected, no focus), the browser's own is back. While an input method is
+ * composing (pinyin and the like) the drawn caret stays and follows the composition, as it does
+ * in that theme, so typing Chinese glides the same as typing English.
  */
 export const smoothCaret = ViewPlugin.fromClass(
 	class {
@@ -26,7 +28,8 @@ export const smoothCaret = ViewPlugin.fromClass(
 			this.el.className = "mt-caret";
 			view.scrollDOM.appendChild(this.el);
 			view.contentDOM.addEventListener("compositionstart", this.queue);
-			view.contentDOM.addEventListener("compositionend", this.queue);
+			view.contentDOM.addEventListener("compositionend", this.settle);
+			view.contentDOM.addEventListener("compositionupdate", this.queue);
 			this.queue();
 		}
 
@@ -36,12 +39,23 @@ export const smoothCaret = ViewPlugin.fromClass(
 
 		destroy() {
 			cancelAnimationFrame(this.glide);
+			cancelAnimationFrame(this.settling);
 			clearTimeout(this.still);
 			this.el.remove();
 			this.view.dom.removeClass("mt-caret-on");
 			this.view.contentDOM.removeEventListener("compositionstart", this.queue);
-			this.view.contentDOM.removeEventListener("compositionend", this.queue);
+			this.view.contentDOM.removeEventListener("compositionend", this.settle);
+			this.view.contentDOM.removeEventListener("compositionupdate", this.queue);
 		}
+
+		/** After a word is committed the browser may move the selection with no further event:
+		 *  measure now, and again two frames later. */
+		private settling = 0;
+		private settle = () => {
+			this.queue();
+			cancelAnimationFrame(this.settling);
+			this.settling = requestAnimationFrame(() => (this.settling = requestAnimationFrame(() => ((this.settling = 0), this.queue()))));
+		};
 
 		private queue = () => {
 			if (this.queued) return;
@@ -52,12 +66,24 @@ export const smoothCaret = ViewPlugin.fromClass(
 		private read(view: EditorView) {
 			this.queued = false;
 			const sel = view.state.selection.main;
-			if (reduceMotion() || !view.hasFocus || !sel.empty || view.composing) return null;
-			const c = view.coordsAtPos(sel.head, sel.assoc || 1) ?? view.coordsAtPos(sel.head, -1);
-			if (!c) return null;
+			if (reduceMotion() || !view.hasFocus || !sel.empty) return null;
+			// Composing: the browser's own selection is where the input method puts the caret,
+			// which the editor's state may not have caught up with yet.
+			const c = (view.composing && this.composingAt(view)) || view.coordsAtPos(sel.head, sel.assoc || 1) || view.coordsAtPos(sel.head, -1);
+			if (!c || !(c.bottom > c.top)) return null;
 			const box = view.scrollDOM.getBoundingClientRect();
 			const s = view.scrollDOM;
 			return { x: c.left - box.left - s.clientLeft + s.scrollLeft, y: c.top - box.top - s.clientTop + s.scrollTop, h: c.bottom - c.top };
+		}
+
+		/** Where the caret stands inside the word being composed, or null to ask the editor. */
+		private composingAt(view: EditorView): { top: number; bottom: number; left: number } | null {
+			const ds = document.getSelection();
+			if (!ds || ds.rangeCount === 0 || !ds.isCollapsed) return null;
+			const r = ds.getRangeAt(0);
+			if (!view.contentDOM.contains(r.startContainer)) return null;
+			const rect = r.getClientRects()[0] ?? r.getBoundingClientRect();
+			return rect && rect.bottom > rect.top ? { top: rect.top, bottom: rect.bottom, left: rect.left } : null;
 		}
 
 		private write(m: { x: number; y: number; h: number } | null) {
