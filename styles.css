@@ -1317,3 +1317,24 @@ body.is-phone .mt-sample {
 		animation: none;
 	}
 }
+
+/* ---------- Obsidian's own settings list, like iPhone Settings: a white icon on a coloured square ---------- */
+/* The colour of each item comes from settings-icons.ts (--mt-ico); anything it missed is grey. */
+body.bounce-on.is-mobile .vertical-tab-nav-item :is(.vertical-tab-nav-item-icon, .mt-tab-ico) {
+	flex: 0 0 29px;
+	width: 29px;
+	height: 29px;
+	border-radius: 7px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background: var(--mt-ico, #8E8E93);
+	color: #fff;
+	--icon-color: #fff;
+}
+body.bounce-on.is-mobile .vertical-tab-nav-item :is(.vertical-tab-nav-item-icon, .mt-tab-ico) svg {
+	width: 18px;
+	height: 18px;
+	color: #fff;
+	stroke: #fff;
+}
