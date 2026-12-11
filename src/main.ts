@@ -1,4 +1,4 @@
-import { App, Editor, EditorChange, MarkdownView, Menu, Platform, Plugin, PluginSettingTab, Setting, debounce } from "obsidian";
+import { App, Editor, EditorChange, MarkdownView, Menu, Platform, Plugin, PluginSettingTab, Setting, ToggleComponent, debounce, setIcon } from "obsidian";
 import type { Extension } from "@codemirror/state";
 import { spaceLines } from "./spacing";
 import { EditorView } from "@codemirror/view";
@@ -6,6 +6,8 @@ import { Fold, Level, createFold } from "./fold/editor";
 import type { Pick } from "./fold/ai";
 import { IosUi } from "./ios/ui";
 import { fadeInText, smoothCaret, typewriterScroll } from "./ios/motion";
+import { FocusMode, focusParagraph } from "./focus";
+import { Sample, SampleKind } from "./settings-preview";
 
 // Obsidian stores its interface language in localStorage ("zh", "zh-TW", "en", ...).
 const lang = window.localStorage.getItem("language") ?? "en";
@@ -69,6 +71,9 @@ export default class MoreToolsPlugin extends Plugin {
 	private ui: IosUi | null = null;
 	/** Editor extensions that belong to the phone interface; emptied when it is switched off. */
 	private iosExtensions: Extension[] = [];
+	/** 专注写作, and the side panels it closed, to open them again afterwards. */
+	focus = new FocusMode((on) => this.onFocusChange(on));
+	private reopenSplits: { expand(): void }[] = [];
 
 	async onload() {
 		const data = (await this.loadData()) as Partial<Settings> | null;
@@ -102,6 +107,7 @@ export default class MoreToolsPlugin extends Plugin {
 		this.addSettingTab(new MoreToolsSettingTab(this.app, this));
 
 		this.registerEditorExtension(this.iosExtensions);
+		this.registerEditorExtension(focusParagraph);
 		await this.retireBounceScroll();
 		this.setIos(this.settings.ios);
 		this.addCommand({
@@ -145,12 +151,20 @@ export default class MoreToolsPlugin extends Plugin {
 			}),
 		);
 
-		// A one-tap button in the header of every note, on desktop and mobile.
+		this.addCommand({
+			id: "focus-writing",
+			name: "专注写作：开 / 关",
+			icon: "focus",
+			callback: () => this.toggleFocus(),
+		});
+
+		// One-tap buttons in the header of every note, on desktop and mobile.
 		const addButtons = () =>
 			this.app.workspace.iterateAllLeaves((leaf) => {
 				const view = leaf.view;
 				if (!(view instanceof MarkdownView) || this.headerButtons.has(view)) return;
 				this.headerButtons.add(view);
+				this.headerEls.push(view.addAction("focus", "专注写作", () => this.toggleFocus(view)));
 				this.headerEls.push(view.addAction("layers", "折叠阅读", () => this.toggleFold(view)));
 			});
 		this.app.workspace.onLayoutReady(addButtons);
@@ -199,7 +213,37 @@ export default class MoreToolsPlugin extends Plugin {
 		this.saveNow();
 		document.body.removeClass("mt-psyche");
 		document.body.removeClass("mt-calm-blink");
+		this.focus.destroy();
 		this.headerEls.forEach((el) => el.remove());
+	}
+
+	/** Focus mode writes in the editor, so a note in reading view switches to editing first. */
+	private async toggleFocus(view?: MarkdownView) {
+		const v = view ?? this.app.workspace.getActiveViewOfType(MarkdownView);
+		if (!this.focus.on && v && v.getMode() === "preview") {
+			await v.setState({ ...v.getState(), mode: "source" }, { history: false });
+		}
+		this.focus.toggle();
+		if (this.focus.on && v) v.editor.focus();
+	}
+
+	/** Side panels close for focus mode and open again after it, if they were open. */
+	private onFocusChange(on: boolean) {
+		type Split = { collapsed?: boolean; collapse(): void; expand(): void };
+		const ws = this.app.workspace as unknown as { leftSplit?: Split; rightSplit?: Split };
+		if (on) {
+			this.reopenSplits = [];
+			for (const split of [ws.leftSplit, ws.rightSplit]) {
+				if (split && split.collapsed === false) {
+					split.collapse();
+					this.reopenSplits.push(split);
+				}
+			}
+		} else {
+			// On a phone the side panels are drawers: leave them shut.
+			if (!Platform.isMobile) this.reopenSplits.forEach((s) => s.expand());
+			this.reopenSplits = [];
+		}
 	}
 
 	/** Turns the phone interface and note styling on or off. */
@@ -384,111 +428,130 @@ class MoreToolsSettingTab extends PluginSettingTab {
 		super(app, plugin);
 	}
 
+	private samples: Sample[] = [];
+
+	hide() {
+		this.samples.forEach((x) => x.stop());
+		this.samples = [];
+	}
+
 	display() {
 		const { containerEl } = this;
+		this.hide();
 		containerEl.empty();
-		new Setting(containerEl)
-			.setName("Psyche 排版")
-			.setDesc("字体、字号、行距和段距照 psyche.co 的文章页。")
-			.addToggle((t) =>
-				t.setValue(this.plugin.settings.psyche).onChange((v) => {
-					this.plugin.settings.psyche = v;
-					document.body.toggleClass("mt-psyche", v);
-					this.plugin.saveSoon();
-				}),
-			);
+		containerEl.addClass("mt-settings");
+		const s = this.plugin.settings;
 
-		new Setting(containerEl)
-			.setName("更好的页面")
-			.setDesc("回弹滚动、文件列表侧滑置顶和删除、液态玻璃、从按钮长出来的菜单、标题下的信息行，以及表格、复选框、引用等正文美化。")
-			.addToggle((t) =>
-				t.setValue(this.plugin.settings.ios).onChange((v) => {
-					this.plugin.settings.ios = v;
-					this.plugin.setIos(v);
-					this.plugin.saveSoon();
-				}),
-			);
+		// Laid out like iPhone Settings: a grey caption, a rounded card of rows, a note under it.
+		const group = (title: string, foot?: string) => {
+			containerEl.createDiv({ cls: "mt-set-title", text: title });
+			const card = containerEl.createDiv("mt-set-group");
+			if (foot) containerEl.createDiv({ cls: "mt-set-foot", text: foot });
+			return card;
+		};
+		const row = (card: HTMLElement, icon: string, color: string, name: string, desc?: string) => {
+			const set = new Setting(card).setName(name);
+			if (desc) set.setDesc(desc);
+			const ico = document.createElement("div");
+			ico.className = "mt-set-ico";
+			ico.style.backgroundColor = color;
+			setIcon(ico, icon);
+			set.settingEl.prepend(ico);
+			return set;
+		};
+		const sample = (set: Setting, kind: SampleKind, on: boolean) => {
+			const x = new Sample(kind, on);
+			set.descEl.appendChild(x.el);
+			this.samples.push(x);
+			return x;
+		};
 
-		new Setting(containerEl)
-			.setName("光标滑动")
-			.setDesc("打字和点按时，光标滑到新位置，而不是一下跳过去；用输入法打中文时也一样。要先打开「更好的页面」。")
-			.addToggle((t) =>
-				t.setValue(this.plugin.settings.caretGlide).onChange((v) => {
-					this.plugin.settings.caretGlide = v;
+		const type = group("排版");
+		row(type, "type", "#FF9500", "Psyche 排版", "字体、字号、行距和段距照 psyche.co 的文章页。").addToggle((t) =>
+			t.setValue(s.psyche).onChange((v) => {
+				s.psyche = v;
+				document.body.toggleClass("mt-psyche", v);
+				this.plugin.saveSoon();
+			}),
+		);
+
+		// The typing rows only work with 更好的页面 on (and the calm blink with the glide on):
+		// otherwise they are greyed out and cannot be switched.
+		const deps: { set: Setting; toggle?: ToggleComponent; needs: () => boolean }[] = [];
+		const refresh = () => {
+			for (const d of deps) {
+				const ok = d.needs();
+				d.set.settingEl.toggleClass("is-off", !ok);
+				d.toggle?.setDisabled(!ok);
+			}
+		};
+
+		const page = group("页面");
+		row(page, "smartphone", "#007AFF", "更好的页面", "回弹滚动、文件列表侧滑置顶和删除、液态玻璃、从按钮长出来的菜单、标题下的信息行，以及表格、复选框、引用等正文美化。").addToggle((t) =>
+			t.setValue(s.ios).onChange((v) => {
+				s.ios = v;
+				this.plugin.setIos(v);
+				this.plugin.saveSoon();
+				refresh();
+			}),
+		);
+
+		const typing = group("打字手感", "这一组要先打开「更好的页面」。想专心写的时候，点笔记右上角的专注按钮，或在命令面板搜「专注写作」。");
+		const motion = (
+			icon: string,
+			color: string,
+			name: string,
+			desc: string,
+			kind: SampleKind,
+			key: "caretGlide" | "textFade" | "calmBlink" | "typewriter",
+			needs: () => boolean,
+		) => {
+			const set = row(typing, icon, color, name, desc);
+			const x = sample(set, kind, s[key]);
+			set.addToggle((t) => {
+				t.setValue(s[key]).onChange((v) => {
+					s[key] = v;
+					x.set(v);
 					this.plugin.setEditorMotion();
 					this.plugin.saveSoon();
-				}),
-			);
-
-		new Setting(containerEl)
-			.setName("文字淡入")
-			.setDesc("打出来的字从浅到深显出来。用输入法打中文时，选好字上屏后才淡入。要先打开「更好的页面」。")
-			.addToggle((t) =>
-				t.setValue(this.plugin.settings.textFade).onChange((v) => {
-					this.plugin.settings.textFade = v;
-					this.plugin.setEditorMotion();
-					this.plugin.saveSoon();
-				}),
-			);
-
-		new Setting(containerEl)
-			.setName("光标停手才闪")
-			.setDesc("打字时光标一直亮着，停手半秒后才柔和地一明一暗。要先打开「光标滑动」。")
-			.addToggle((t) =>
-				t.setValue(this.plugin.settings.calmBlink).onChange((v) => {
-					this.plugin.settings.calmBlink = v;
-					this.plugin.setEditorMotion();
-					this.plugin.saveSoon();
-				}),
-			);
-
-		new Setting(containerEl)
-			.setName("打字机滚动")
-			.setDesc("打字时，正在写的那一行停在屏幕中间偏下，不再贴着键盘往下挤；写到笔记末尾也能往上走。要先打开「更好的页面」。")
-			.addToggle((t) =>
-				t.setValue(this.plugin.settings.typewriter).onChange((v) => {
-					this.plugin.settings.typewriter = v;
-					this.plugin.setEditorMotion();
-					this.plugin.saveSoon();
-				}),
-			);
-
-		new Setting(containerEl).setName("折叠阅读").setHeading();
-
-		new Setting(containerEl)
-			.setName("DeepSeek 密钥")
-			.setDesc("在 platform.deepseek.com 的 API keys 页面创建。")
-			.addText((t) => {
-				t.inputEl.type = "password";
-				t.setPlaceholder("sk-...")
-					.setValue(this.plugin.settings.apiKey)
-					.onChange((v) => {
-						this.plugin.settings.apiKey = v.trim();
-						this.plugin.saveSoon();
-					});
+					refresh();
+				});
+				deps.push({ set, toggle: t, needs });
 			});
+		};
+		motion("text-cursor-input", "#AF52DE", "光标滑动", "打字和点按时，光标滑到新位置，而不是一下跳过去；用输入法打中文时也一样。", "glide", "caretGlide", () => s.ios);
+		motion("sparkles", "#FF2D55", "文字淡入", "打出来的字从浅到深显出来。用输入法打中文时，选好字上屏后才淡入。", "fade", "textFade", () => s.ios);
+		motion("timer", "#5856D6", "光标停手才闪", "打字时光标一直亮着，停手半秒后才柔和地一明一暗。要先打开「光标滑动」。", "calm", "calmBlink", () => s.ios && s.caretGlide);
+		motion("scroll-text", "#34C759", "打字机滚动", "正在写的那一行停在屏幕中间偏下，不再贴着键盘往下挤；写到笔记末尾也能往上走。", "typewriter", "typewriter", () => s.ios);
+		refresh();
 
-		new Setting(containerEl).setName("模型").addText((t) =>
+		const fold = group("折叠阅读", "在 platform.deepseek.com 的 API keys 页面创建密钥。换用其他兼容 OpenAI 的服务时，才需要改模型和接口地址。");
+		row(fold, "key-round", "#FFCC00", "DeepSeek 密钥").addText((t) => {
+			t.inputEl.type = "password";
+			t.setPlaceholder("sk-...")
+				.setValue(s.apiKey)
+				.onChange((v) => {
+					s.apiKey = v.trim();
+					this.plugin.saveSoon();
+				});
+		});
+		row(fold, "cpu", "#5AC8FA", "模型").addText((t) =>
 			t
 				.setPlaceholder(DEFAULTS.model)
-				.setValue(this.plugin.settings.model)
+				.setValue(s.model)
 				.onChange((v) => {
-					this.plugin.settings.model = v.trim() || DEFAULTS.model;
+					s.model = v.trim() || DEFAULTS.model;
 					this.plugin.saveSoon();
 				}),
 		);
-
-		new Setting(containerEl)
-			.setName("接口地址")
-			.setDesc("换用其他兼容 OpenAI 的服务时才需要改。")
-			.addText((t) =>
-				t
-					.setPlaceholder(DEFAULTS.baseUrl)
-					.setValue(this.plugin.settings.baseUrl)
-					.onChange((v) => {
-						this.plugin.settings.baseUrl = v.trim() || DEFAULTS.baseUrl;
-						this.plugin.saveSoon();
-					}),
-			);
+		row(fold, "link", "#8E8E93", "接口地址").addText((t) =>
+			t
+				.setPlaceholder(DEFAULTS.baseUrl)
+				.setValue(s.baseUrl)
+				.onChange((v) => {
+					s.baseUrl = v.trim() || DEFAULTS.baseUrl;
+					this.plugin.saveSoon();
+				}),
+		);
 	}
 }
