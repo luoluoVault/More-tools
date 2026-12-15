@@ -17,34 +17,9 @@ Merged in from the bounce-scroll plugin, on by default (Settings → More Tools 
 
 With Psyche 排版 also on, Psyche decides the type and spacing, quotes become a grey card in both views, and editing and reading view still lay text out the same. Pins carry over from bounce-scroll, which More Tools turns off on first start since it now does the same work.
 
-## 专注写作
-
-The focus button at the top right of every note (or 「专注写作」 in the command palette) hides the bars, buttons and side panels; only the paragraph you are writing stays bright, the rest fade back, and the text fades out at the top and bottom of the page. Tap 完成 in the corner, or press Esc, to come back. The keyboard toolbar stays.
-
-The settings page is laid out like iPhone Settings, and each typing switch has a small moving sample that changes when you flip it.
-
 ## 段落菜单
 
 After Craft and Notion: on a phone, long-press the left edge of the page beside a paragraph (a thin bar there marks the paragraph the cursor is in) for a menu to turn it into to-dos, copy it, move it to another note, move it up or down, select it or delete it. Long-pressing the text itself still selects words. The same menu is in the editor menu and the command palette (「段落菜单」), so it can also go on the toolbar above the keyboard.
-
-## 折叠阅读
-
-Fold a note right in the editor: read and edit in the same place. Tap the layers icon at the top of a note (or run 「折叠阅读：开 / 关」); a small bar appears above the note:
-
-| Level | Shows |
-|---|---|
-| 原文 | the whole note |
-| 关键句 | about a third of the sentences of each paragraph and list item, word for word |
-| 骨架 | the article's main line: only the paragraphs that carry it, one sentence each; examples, set-up and asides fold away whole, and a list item that opens with a bold label keeps just the label |
-
-The model (DeepSeek by default) only answers with sentence numbers and which paragraphs carry the main line, so every word shown is the author's. Without an API key the note stays as it is and the bar says so. Picks are cached: a note costs one request the first time and none after; an edited paragraph is asked again a few seconds after you stop typing.
-
-- Click into a folded paragraph to open it: the sentences that were not picked show faintly, and you can edit anything.
-- Switch levels with the bar, Ctrl/⌘ + scroll, a two-finger pinch, or the 「折叠到…」 commands (bindable to hotkeys).
-- Nothing jumps: when text is hidden or shown (a level change, clicking into a paragraph, the AI's picks arriving, 自测) the lines glide to their new place on a spring and an opened paragraph unrolls downwards; the level pill slides between levels and the bar slides in.
-- Each note remembers whether it was folded and at which level.
-- 自测 (at 骨架): the main-line paragraphs show in full; think of the point, then click into the paragraph to see which sentence was picked.
-- Settings → More Tools: DeepSeek API key, model, endpoint.
 
 ## Add spaces between Chinese and English
 
