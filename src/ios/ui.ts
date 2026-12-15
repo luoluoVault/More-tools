@@ -864,7 +864,7 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
     const OPEN = springCurve(SETTLE), SHUT = springCurve(GLIDE);
     let tap = { t: 0, el: null, r: null };
     this.registerDomEvent(document, 'pointerdown', (e) => {
-      const el = e.target.closest && e.target.closest('button, .clickable-icon, .mobile-navbar-action, .view-action, .menu-item, .vertical-tab-nav-item, .setting-item, .tree-item-self, [role="button"]');
+      const el = e.target.closest && e.target.closest('button, .clickable-icon, .mobile-navbar-action, .mobile-toolbar-option, .view-action, .menu-item, .vertical-tab-nav-item, .setting-item, .tree-item-self, [role="button"]');
       if (!el) return;
       const r = el.getBoundingClientRect();
       if (r.width > 0 && r.height > 0 && r.height < innerHeight * 0.4) tap = { t: performance.now(), el, r };
@@ -885,6 +885,9 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
       const info = { src: tap, to: null, closing: false };
       tap = { t: 0, el: null, r: null };
       modal._mtExpand = info;
+      // 手机上 Obsidian 会让整个窗口从右边滑进来：那段滑动先直接放完，不然量到的位置在屏幕右边，
+      // 窗口就变成从右上角出来，而不是从你点的按钮里出来
+      for (const el of [box, modal]) for (const a of el.getAnimations()) { try { a.finish(); } catch (e) { a.cancel(); } }
       const to = modal.getBoundingClientRect();
       if (to.width < 40 || to.height < 40) return;
       info.to = to;
@@ -898,6 +901,27 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
     const SHEETS = '.menu.mod-sheet:not(.ios-popover), .modal.mod-sheet, .workspace-drawer';
     const hook = (el, kf, opts) => {
       if (!(el instanceof Element)) return null;
+      // 刚点了按钮、窗口正要出来：Obsidian 给整个窗口放的滑入动画不放了，改由窗口从按钮里长出来
+      if (el.matches('.modal-container') && !leaving(kf) && performance.now() - tap.t < 700) {
+        const d = opts && typeof opts === 'object' ? opts.duration : opts;
+        return play(el, [], { duration: +d || 0 });
+      }
+      // Obsidian 让整个窗口滑走时：窗口停在原地缩回按钮里，外面这层等它缩完再拿掉
+      if (el.matches('.modal-container') && leaving(kf)) {
+        const m = el.querySelector(':scope > .modal'), mi = m && m._mtExpand;
+        const back = mi && mi.to && !mi.closing ? backTo(mi) : null;
+        if (back) {
+          mi.closing = true;
+          const now = m.getBoundingClientRect();
+          play(m, [
+            { transformOrigin: '0 0', transform: 'none', opacity: 1 },
+            { transformOrigin: '0 0', opacity: 1, offset: 0.55 },
+            { transformOrigin: '0 0', transform: toBox(back, now), opacity: 0 },
+          ], { duration: SHUT.ms, easing: SHUT.easing, fill: 'forwards' });
+          return play(el, [{ opacity: 1 }, { opacity: 1 }], { duration: SHUT.ms, fill: 'forwards' });
+        }
+        return null;
+      }
       const info = el._mtExpand;
       if (info && info.to && leaving(kf)) {
         const back = backTo(info);
