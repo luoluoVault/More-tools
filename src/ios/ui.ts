@@ -3,7 +3,7 @@
    menus that grow out of their button, a meta line under the title, tidier sidebar, and note styling.
    Ported from the standalone bounce-scroll plugin; works on raw DOM, so it is left untyped. */
 import { Component, Platform, Menu, Notice, TFile, setIcon, Modal, apiVersion } from 'obsidian';
-import { carry, springVars, TRAVEL } from './spring';
+import { carry, springCurve, springVars, TRAVEL, SETTLE, GLIDE } from './spring';
 
 /* ---------- 按 iOS UIScrollView 的物理模型 ----------
  * 1. 拉过边缘：橡皮筋阻尼 b = (1 - 1/(x*c/d + 1)) * d，c = 0.55
@@ -237,6 +237,7 @@ export class IosUi extends Component {
     safe('文件夹卡片', () => this.setupFolderCards());
     safe('文件顺序防闪', () => this.setupOrderLock());
     safe('菜单从按钮长出来', () => this.setupPopoverMorph());
+    safe('窗口从按钮里展开', () => this.setupExpand());
     safe('导航栏不误触', () => this.setupNavbarDeadZone());
     safe('体检', () => this.setupHealthCheck());
   }
@@ -341,7 +342,8 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
   }
 
   folderMotion(item) {
-    const DUR = 420;
+    // 展开用弹簧（带一点点回弹），收起用不冲过头的那条（FlClash 那种）
+    const curve = springCurve(item.collapsed ? GLIDE : TRAVEL);
     const kids = item.childrenEl, el = item.el, closing = item.collapsed;
     const box = el.closest('.nav-files-container');
     // 上一次还没放完（点到一半又点）：从它眼下露出的高度接着走
@@ -383,7 +385,7 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
     const a = Math.min(from ?? (closing ? H : 0), D), b = closing ? 0 : D;
     const inner = (v) => v - H;                          // 卡片里、这一组下面的东西
     const outer = (v) => v - H - X * (1 - v / D);        // 卡片外面的东西（连「还有 N 项」那一行一起）
-    const opt = { duration: DUR, easing: SMOOTH, fill: 'forwards' };
+    const opt = { duration: curve.ms, easing: curve.easing, fill: 'forwards' };
     const anims = [];
     // 这一组的高度定住：动画期间 Obsidian 怎么改它的预留高度都不影响排版
     const lock = { boxSizing: 'border-box', height: H + 'px', minHeight: H + 'px', maxHeight: H + 'px' };
@@ -807,7 +809,12 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
       return moving(String(last.transform || '')) || moving(String(last.translate || '')) || String(op) === '0';
     };
     const origAnimate = Element.prototype.animate;
+    this.nativeAnimate = origAnimate;
+    this.looksLikeLeaving = looksLikeLeaving;
+    const self = this;
     Element.prototype.animate = function (kf, opts) {
+      // 别的部分（展开效果）先看一眼：它要接管的动画由它来放
+      if (self.animHooks) for (const h of self.animHooks) { const r = h(this, kf, opts); if (r) return r; }
       // 打开：Obsidian 自己也会放一段「从底部往上滑」的动画，而且它的优先级比我们的高，
       // 会把我们的水滴动画盖掉，等它放完，我们的才接上——这就是那一「顿」。换成一段空动画（时长照旧，不动任何东西）。
       if (this.classList && this.classList.contains('ios-popover') && !this.classList.contains('ios-pop-closing') && !looksLikeLeaving(kf)) {
@@ -843,6 +850,108 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
     });
     mo.observe(document.body, { childList: true, subtree: false });
     this.register(() => mo.disconnect());
+  }
+
+  /* ---------- 展开效果（FlClash 那种）：点一颗按钮打开的窗口从那颗按钮里长出来，关的时候缩回去 ----------
+   * 只用位移、缩放和透明度（手机上不卡）；系统设了「减少动画」就不做。
+   * 底部弹出的菜单、面板和侧栏，如果 Obsidian 自己用动画把它们滑出来，就把那段动画换成弹簧曲线。
+   */
+  setupExpand() {
+    if (reduceMotion()) return;
+    const native = this.nativeAnimate || Element.prototype.animate;
+    const leaving = this.looksLikeLeaving || (() => false);
+    const play = (el, kf, opts) => native.call(el, kf, opts);
+    const OPEN = springCurve(SETTLE), SHUT = springCurve(GLIDE);
+    let tap = { t: 0, el: null, r: null };
+    this.registerDomEvent(document, 'pointerdown', (e) => {
+      const el = e.target.closest && e.target.closest('button, .clickable-icon, .mobile-navbar-action, .view-action, .menu-item, .vertical-tab-nav-item, .setting-item, .tree-item-self, [role="button"]');
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0 && r.height < innerHeight * 0.4) tap = { t: performance.now(), el, r };
+    }, true);
+    const onScreen = (r) => r && r.width > 0 && r.height > 0 && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
+    // 从 a 这个框变到 b 这个框（以左上角为准）
+    const toBox = (a, b) => `translate(${Math.round(a.left - b.left)}px, ${Math.round(a.top - b.top)}px) scale(${Math.max(0.04, a.width / b.width)}, ${Math.max(0.04, a.height / b.height)})`;
+    // 关的时候：按钮还在屏幕上，就缩回按钮里；不在了就照 Obsidian 原来的关法
+    const backTo = (info) => {
+      const el = info.src.el;
+      if (!el || !el.isConnected || !el.getClientRects().length) return null;
+      const r = el.getBoundingClientRect();
+      return onScreen(r) ? r : null;
+    };
+    const grow = (box) => {
+      const modal = box.querySelector(':scope > .modal');
+      if (!modal || performance.now() - tap.t > 700 || !tap.r) return;
+      const info = { src: tap, to: null, closing: false };
+      tap = { t: 0, el: null, r: null };
+      modal._mtExpand = info;
+      const to = modal.getBoundingClientRect();
+      if (to.width < 40 || to.height < 40) return;
+      info.to = to;
+      info.anim = play(modal, [
+        { transformOrigin: '0 0', transform: toBox(info.src.r, to), opacity: 0 },
+        { transformOrigin: '0 0', opacity: 1, offset: 0.3 },
+        { transformOrigin: '0 0', transform: 'none', opacity: 1 },
+      ], { duration: OPEN.ms, easing: OPEN.easing });
+    };
+    // Obsidian 自己让窗口离开时（滑下去、淡出）：换成缩回按钮里
+    const SHEETS = '.menu.mod-sheet:not(.ios-popover), .modal.mod-sheet, .workspace-drawer';
+    const hook = (el, kf, opts) => {
+      if (!(el instanceof Element)) return null;
+      const info = el._mtExpand;
+      if (info && info.to && leaving(kf)) {
+        const back = backTo(info);
+        if (!back) return null;
+        info.closing = true;
+        const now = el.getBoundingClientRect();
+        return play(el, [
+          { transformOrigin: '0 0', transform: 'none', opacity: 1 },
+          { transformOrigin: '0 0', opacity: 1, offset: 0.55 },
+          { transformOrigin: '0 0', transform: toBox(back, now), opacity: 0 },
+        ], { duration: SHUT.ms, easing: SHUT.easing, fill: 'forwards' });
+      }
+      // 底部升起的菜单、面板、侧栏：Obsidian 放的那段打开动画换成弹簧（不冲过头，免得边上露缝）
+      if (!info && el.matches(SHEETS) && !leaving(kf) && opts && typeof opts === 'object' && opts.duration > 0 && opts.duration < 1000) {
+        return play(el, kf, { ...opts, duration: SHUT.ms, easing: SHUT.easing });
+      }
+      return null;
+    };
+    (this.animHooks || (this.animHooks = [])).push(hook);
+    this.register(() => { this.animHooks = this.animHooks.filter((h) => h !== hook); });
+    // Obsidian 直接把窗口拿掉（没有离开动画）：放一块同色的影子缩回按钮里
+    const shadow = (modal) => {
+      const info = modal._mtExpand;
+      if (!info || info.closing || !info.to) return;
+      info.closing = true;
+      const back = backTo(info);
+      if (!back) return;
+      const cs = getComputedStyle(modal);
+      const g = document.createElement('div');
+      g.className = 'mt-expand-ghost';
+      const to = info.to;
+      Object.assign(g.style, { left: to.left + 'px', top: to.top + 'px', width: to.width + 'px', height: to.height + 'px', borderRadius: cs.borderTopLeftRadius || '12px' });
+      document.body.appendChild(g);
+      const a = play(g, [
+        { transformOrigin: '0 0', transform: 'none', opacity: 1 },
+        { transformOrigin: '0 0', opacity: 0.9, offset: 0.5 },
+        { transformOrigin: '0 0', transform: toBox(back, to), opacity: 0 },
+      ], { duration: SHUT.ms, easing: SHUT.easing, fill: 'forwards' });
+      const drop = () => g.remove();
+      a.onfinish = drop; a.oncancel = drop;
+      setTimeout(drop, SHUT.ms + 200);
+    };
+    const mo = new MutationObserver((rs) => {
+      for (const rec of rs) {
+        for (const n of rec.addedNodes) if (n.nodeType === 1 && n.classList.contains('modal-container')) grow(n);
+        for (const n of rec.removedNodes) {
+          if (n.nodeType !== 1 || !n.classList.contains('modal-container')) continue;
+          const m = n.querySelector(':scope > .modal');
+          if (m) { shadow(m); delete m._mtExpand; }   // 设置这类窗口每次打开用的是同一个，下次重新算
+        }
+      }
+    });
+    mo.observe(document.body, { childList: true });
+    this.register(() => { mo.disconnect(); document.querySelectorAll('.mt-expand-ghost').forEach((g) => g.remove()); });
   }
 
   /* ---------- 体检：Obsidian 更新后，逐项检查插件要改的部件还在不在 ---------- */
@@ -1474,12 +1583,11 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
     const bgOf = (el) => { while (el) { const c = getComputedStyle(el).backgroundColor; if (c && c !== 'transparent' && !/rgba\(.*,\s*0\)$/.test(c)) return c; el = el.parentElement; } return 'var(--background-primary)'; };
     // 跟 iOS 一样：按钮区不预先垫着，滑多远就露多宽，按钮跟着手指"长"出来
     const EASE = 'cubic-bezier(.25,1,.5,1)';
-    const CLOSE = { stiffness: TRAVEL.stiffness, ratio: 1 };          // 收起时不冲过头
     // 松手后带着手指的速度继续走，再像弹簧一样停稳；系统设了「减少动画」就用原来的曲线
     const slide = (o, x, anim, done, speed = 0) => {
       const from = o.x || 0; o.x = x;
       let ms = 380, ease = EASE;
-      if (anim && !reduceMotion() && Math.abs(x - from) >= 1) { const c = carry(x ? TRAVEL : CLOSE, from, x, speed); ms = c.ms; ease = c.easing; }
+      if (anim && !reduceMotion() && Math.abs(x - from) >= 1) { const c = carry(x ? TRAVEL : GLIDE, from, x, speed); ms = c.ms; ease = c.easing; }
       const t = anim ? `transform ${ms}ms ${ease}` : '';
       o.title.style.transition = t;
       o.title.style.transform = x ? `translate3d(${x}px,0,0)` : '';

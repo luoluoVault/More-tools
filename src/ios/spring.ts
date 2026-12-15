@@ -31,6 +31,8 @@ export const PRESS: SpringSpec = { stiffness: 311, ratio: 0.593 };
 export const TRAVEL: SpringSpec = withDuration(0.4, 0.15);
 /** prism_ui's "settle" spring: 500 ms, bounce 0.32 */
 export const SETTLE: SpringSpec = withDuration(0.5, 0.32);
+/** the travel spring without the overshoot, for things that close or that sit against a screen edge */
+export const GLIDE: SpringSpec = { stiffness: TRAVEL.stiffness, ratio: 1 };
 
 /** Runs the spring from 0 to 1 and returns it as a linear() easing and its length. */
 export function springCurve(spec: SpringSpec, maxMs = 1200): SpringCurve {
@@ -64,10 +66,10 @@ export function carry(spec: SpringSpec, from: number, to: number, speed: number)
 	return springCurve({ ...spec, v0 });
 }
 
-/** The CSS variables the stylesheet reads: --mt-spring-press / -travel / -settle, and their -ms. */
+/** The CSS variables the stylesheet reads: --mt-spring-press / -travel / -settle / -glide, and their -ms. */
 export function springVars(): Record<string, string> {
 	const out: Record<string, string> = {};
-	for (const [name, spec] of [["press", PRESS], ["travel", TRAVEL], ["settle", SETTLE]] as const) {
+	for (const [name, spec] of [["press", PRESS], ["travel", TRAVEL], ["settle", SETTLE], ["glide", GLIDE]] as const) {
 		const c = springCurve(spec);
 		out[`--mt-spring-${name}`] = c.easing;
 		out[`--mt-spring-${name}-ms`] = `${c.ms}ms`;
