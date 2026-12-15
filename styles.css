@@ -198,11 +198,11 @@ body.bounce-on .workspace-drawer-inner > .workspace-drawer-header { order: -1; m
 .ios-swipe-btn.mod-more { background-color: #636366 !important; }
 /* 删除时只有红色那一块铺满整行，「更多」收起来 */
 /* 文件夹展开/收起时小三角跟这一组同样的节奏转 */
-body.bounce-on .nav-files-container .collapse-icon svg.svg-icon { transition: transform .42s linear(0, 0.0207, 0.0713, 0.1392, 0.2158, 0.2951, 0.3732, 0.4476, 0.5167, 0.5797, 0.6365, 0.6871, 0.7317, 0.7707, 0.8047, 0.8341, 0.8595, 0.8812, 0.8998, 0.9156, 0.9291, 0.9405, 0.9501, 0.9583, 0.9651, 0.9709, 0.9757, 0.9798, 0.9832, 0.9860, 0.9884, 0.9903, 0.9920, 0.9934, 0.9945, 0.9954, 0.9962, 0.9969, 0.9974, 0.9979, 1); }
+body.bounce-on .nav-files-container .collapse-icon svg.svg-icon { transition: transform var(--mt-spring-travel-ms, .42s) var(--mt-spring-travel, linear(0, 0.0207, 0.0713, 0.1392, 0.2158, 0.2951, 0.3732, 0.4476, 0.5167, 0.5797, 0.6365, 0.6871, 0.7317, 0.7707, 0.8047, 0.8341, 0.8595, 0.8812, 0.8998, 0.9156, 0.9291, 0.9405, 0.9501, 0.9583, 0.9651, 0.9709, 0.9757, 0.9798, 0.9832, 0.9860, 0.9884, 0.9903, 0.9920, 0.9934, 0.9945, 0.9954, 0.9962, 0.9969, 0.9974, 0.9979, 1)); }
 @media (prefers-reduced-motion: reduce) { body.bounce-on .nav-files-container .collapse-icon svg.svg-icon { transition: none; } }
 .ios-swipe-actions.is-deleting .ios-swipe-btn.mod-more,
 .ios-swipe-actions.is-confirm .ios-swipe-btn.mod-more { flex: 0 0 0; }
-.ios-swipe-btn { transition: flex-grow 300ms cubic-bezier(.25,1,.5,1), flex-basis 300ms cubic-bezier(.25,1,.5,1), filter 80ms; }
+.ios-swipe-btn { transition: flex-grow var(--mt-spring-travel-ms, 300ms) var(--mt-spring-travel, cubic-bezier(.25,1,.5,1)), flex-basis var(--mt-spring-travel-ms, 300ms) var(--mt-spring-travel, cubic-bezier(.25,1,.5,1)), filter 80ms; }
 .theme-light .ios-swipe-btn.mod-pin  { background-color: #FF9500 !important; }
 .theme-light .ios-swipe-btn.mod-del  { background-color: #FF3B30 !important; }
 .theme-light .ios-swipe-btn.mod-more { background-color: #8E8E93 !important; }
@@ -225,16 +225,19 @@ body.bounce-on.theme-light .ios-glass {
 
 body.bounce-on .ios-glass-clear { background-color: transparent !important; background-image: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; box-shadow: none !important; }
 
-/* ---------- 按下反馈（iOS：行变灰，按钮变淡并微缩） ---------- */
+/* ---------- 按下反馈（行变灰；按钮按下鼓起来，松手像弹簧一样弹回，FlClash 那种） ---------- */
 body.bounce-on .nav-file-title, body.bounce-on .nav-folder-title { transition: background-color 250ms ease; }
 body.bounce-on .nav-file-title:active, body.bounce-on .nav-folder-title:active { background-color: var(--background-modifier-hover); transition: none; }
 body.bounce-on .clickable-icon, body.bounce-on .ios-glass button, body.bounce-on .mobile-navbar-action, body.bounce-on .view-action {
-  transition: opacity 220ms ease, transform 220ms cubic-bezier(.2,.9,.3,1.3);
+  transition: opacity 220ms ease, transform var(--mt-spring-press-ms, 220ms) var(--mt-spring-press, cubic-bezier(.2,.9,.3,1.3));
 }
 body.bounce-on .clickable-icon:active, body.bounce-on .ios-glass button:active, body.bounce-on .mobile-navbar-action:active, body.bounce-on .view-action:active {
-  opacity: .45; transform: scale(.92); transition: opacity 60ms ease, transform 60ms ease;
+  opacity: .6; transform: scale(1.1); transition: opacity 60ms ease, transform 240ms var(--mt-spring-press, ease-out);
 }
-@media (prefers-reduced-motion: reduce) { body.bounce-on .clickable-icon, body.bounce-on .view-action { transition: none; } }
+@media (prefers-reduced-motion: reduce) {
+  body.bounce-on .clickable-icon, body.bounce-on .ios-glass button, body.bounce-on .mobile-navbar-action, body.bounce-on .view-action { transition: none; }
+  body.bounce-on .clickable-icon:active, body.bounce-on .ios-glass button:active, body.bounce-on .mobile-navbar-action:active, body.bounce-on .view-action:active { transform: none; transition: none; }
+}
 
 /* 设置按钮挪到底部那排后，藏掉右上角原来的 */
 body.bounce-on .workspace-drawer-header :is(.clickable-icon, button, div):has(> svg.lucide-settings) { display: none; }
@@ -557,7 +560,7 @@ body.bounce-on .menu.mod-sheet.ios-popover.is-to-button > * { animation: ios-pop
 body.bounce-on .ios-btn-lifted { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; opacity: 0 !important; transform: scale(.22, .8) !important; transform-origin: var(--lift-origin, 85% 50%) !important; transition: opacity .16s ease, transform .18s cubic-bezier(.5,0,.75,0) !important; pointer-events: none; }
 
 /* 回弹过渡只给「刚从菜单里回来」的那一颗/那一条用，平时不碰（否则侧栏滑动时导航栏会跟着弹一下） */
-body.bounce-on .ios-btn-returning { transform-origin: var(--lift-origin, 85% 50%); transition: opacity .22s ease .08s, transform .42s cubic-bezier(.2,.9,.3,1.2) .05s !important; }
+body.bounce-on .ios-btn-returning { transform-origin: var(--lift-origin, 85% 50%); transition: opacity .22s ease .08s, transform var(--mt-spring-settle-ms, .42s) var(--mt-spring-settle, cubic-bezier(.2,.9,.3,1.2)) .05s !important; }
 
 /* 从底部按钮长出来的菜单：贴底，不贴顶 */
 body.bounce-on .menu.mod-sheet.ios-popover.ios-pop-up { top: auto !important; bottom: var(--pop-bottom) !important; }
@@ -1360,7 +1363,7 @@ body.bounce-on.is-mobile .mod-settings .vertical-tab-header-group-title {
 
 /* OriginOS: the row sinks a little and darkens under your finger, and springs back. */
 body.bounce-on.is-mobile .mod-settings .vertical-tab-nav-item {
-	transition: transform 160ms cubic-bezier(.2, .9, .3, 1.2), background-color 160ms ease;
+	transition: transform var(--mt-spring-press-ms, 160ms) var(--mt-spring-press, cubic-bezier(.2, .9, .3, 1.2)), background-color 160ms ease;
 	-webkit-tap-highlight-color: transparent;
 }
 body.bounce-on.is-mobile .mod-settings .vertical-tab-nav-item:active {
@@ -1414,3 +1417,14 @@ body.mt-focus .mt-para-bar {
 		transition: none;
 	}
 }
+
+/* ---------- 展开效果：窗口关掉时缩回按钮里的那块影子；侧栏滑出用弹簧曲线 ---------- */
+.mt-expand-ghost {
+	position: fixed;
+	z-index: calc(var(--layer-modal, 50) + 10);
+	pointer-events: none;
+	background-color: var(--modal-background, var(--background-primary));
+	box-shadow: var(--shadow-l);
+	will-change: transform, opacity;
+}
+body.bounce-on.is-mobile .workspace-drawer { transition-timing-function: var(--mt-spring-glide, ease); }
