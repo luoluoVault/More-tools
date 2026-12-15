@@ -1,24 +1,36 @@
 // 专注写作: one tap hides the bars and buttons around a note; only the paragraph being written
 // stays bright, the rest fade back, and the text fades out at the top and bottom edges.
 
-import { RangeSetBuilder } from "@codemirror/state";
+import { RangeSetBuilder, StateEffect } from "@codemirror/state";
 import { Decoration, DecorationSet, EditorView, ViewPlugin, ViewUpdate } from "@codemirror/view";
 
 const current = Decoration.line({ class: "mt-focus-cur" });
 
+/** Whether focus mode is on, for the editors (set by FocusMode before it tells them). */
+let focusOn = false;
+/** Whether focus mode is on right now. */
+export const isFocusOn = () => focusOn;
+/** Sent to every editor when focus mode turns on or off, so it marks or unmarks at once. */
+export const focusToggled = StateEffect.define<null>();
+
 /**
  * Marks the lines of the paragraph the cursor is in (the run of non-blank lines around it).
- * It only marks; the dimming lives in styles.css under body.mt-focus, so outside focus mode
- * nothing changes on screen.
+ * It only marks; the dimming lives in styles.css under body.mt-focus. Outside focus mode it
+ * marks nothing at all, so typing and moving the cursor cost nothing extra there.
  */
 export const focusParagraph = ViewPlugin.fromClass(
 	class {
 		decorations: DecorationSet;
 		constructor(view: EditorView) {
-			this.decorations = mark(view);
+			this.decorations = focusOn ? mark(view) : Decoration.none;
 		}
 		update(u: ViewUpdate) {
-			if (u.docChanged || u.selectionSet) this.decorations = mark(u.view);
+			const toggled = u.transactions.some((t) => t.effects.some((e) => e.is(focusToggled)));
+			if (!focusOn) {
+				if (toggled || this.decorations.size) this.decorations = Decoration.none;
+				return;
+			}
+			if (toggled || u.docChanged || u.selectionSet) this.decorations = mark(u.view);
 		}
 	},
 	{ decorations: (v) => v.decorations },
@@ -66,6 +78,7 @@ export class FocusMode {
 	set(on: boolean) {
 		if (on === this.on) return;
 		this.on = on;
+		focusOn = on;
 		window.clearTimeout(this.timer);
 		const body = document.body;
 		const quick = !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -85,6 +98,7 @@ export class FocusMode {
 	}
 
 	destroy() {
+		focusOn = false;
 		window.clearTimeout(this.timer);
 		document.body.removeClass("mt-focus", "mt-focus-fading");
 		this.exit?.remove();

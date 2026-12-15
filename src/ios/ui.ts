@@ -60,6 +60,8 @@ const iosMenuOnly = (r) => {
 // 正文里打字产生的界面变化、插件自己画的标题信息行：别的功能都不需要为此重新整理（打字时会一顿一顿）
 const iosInContent = (n) => { const e = n && (n.nodeType === 1 ? n : n.parentElement); return !!(e && e.closest && e.closest('.cm-scroller, .markdown-preview-view, .ios-note-meta')); };
 const iosIgnorable = (r) => iosInContent(r.target) || iosMenuOnly(r) || [...r.addedNodes, ...r.removedNodes].every((n) => n.nodeType === 1 && n.classList && n.classList.contains('ios-note-meta'));
+// 侧栏文件列表里的变化（滚动时它会不停地补画、拿掉行）：只有管文件列表的功能需要看，别的功能看了只会白忙
+const iosInFileList = (r) => { const e = r.target && (r.target.nodeType === 1 ? r.target : r.target.parentElement); return !!(e && e.closest && e.closest('.nav-files-container')); };
 // 菜单动画进行时，别的整理工作先等一等，免得动画中途卡一下
 const iosRunIdle = (fn) => { const w = (window.__iosBusy || 0) - performance.now(); if (w > 0) setTimeout(fn, w + 30); else fn(); };
 
@@ -475,13 +477,16 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
   }
 
   setupFolderCards() {
-    const countIn = (folder) => {
-      let n = 0;
-      const walk = (f) => { for (const c of f.children || []) { if (c.children) walk(c); else if (c.extension === 'md') n++; } };
-      walk(folder);
-      return n;
-    };
     const sync = () => {
+      // 同一次整理里，每个文件夹只数一遍（以前每个文件夹都把自己下面所有子文件夹重新数一遍）
+      const memo = new Map();
+      const countIn = (folder) => {
+        if (memo.has(folder)) return memo.get(folder);
+        let n = 0;
+        for (const c of folder.children || []) { if (c.children) n += countIn(c); else if (c.extension === 'md') n++; }
+        memo.set(folder, n);
+        return n;
+      };
       document.querySelectorAll('.nav-files-container .nav-folder-title[data-path]').forEach((title) => {
         const f = this.app.vault.getAbstractFileByPath(title.getAttribute('data-path'));
         if (!f || !f.children) return;
@@ -1051,7 +1056,7 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
     this.registerEvent(app.vault.on('modify', (f) => { counts.delete(f.path); soon(400); }));
     this.registerEvent(app.vault.on('rename', (f, old) => { counts.delete(old); soon(); }));
     // 标题区被重绘时补回来
-    const unwatch = this.watch((rs) => { if (rs.every(iosIgnorable)) return; soon(250); });
+    const unwatch = this.watch((rs) => { if (rs.every((r) => iosIgnorable(r) || iosInFileList(r))) return; soon(250); });
     app.workspace.onLayoutReady(() => soon(300));
     this.register(() => { unwatch(); document.querySelectorAll('.ios-note-meta').forEach((e) => e.remove()); });
   }
@@ -1133,7 +1138,7 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
       });
     };
     let t = 0;
-    const unwatch = this.watch((rs) => { if (rs.every(iosIgnorable)) return; if (!t) t = setTimeout(() => { t = 0; iosRunIdle(sync); }, 250); });
+    const unwatch = this.watch((rs) => { if (rs.every((r) => iosIgnorable(r) || iosInFileList(r))) return; if (!t) t = setTimeout(() => { t = 0; iosRunIdle(sync); }, 250); });
     this.app.workspace.onLayoutReady(() => setTimeout(sync, 600));
     this.register(() => {
       unwatch();
@@ -1161,7 +1166,7 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
       });
     };
     let t = 0;
-    const unwatch = this.watch((rs) => { if (rs.every(iosIgnorable)) return; if (!t) t = setTimeout(() => { t = 0; iosRunIdle(add); }, 300); });
+    const unwatch = this.watch((rs) => { if (rs.every((r) => iosIgnorable(r) || iosInFileList(r))) return; if (!t) t = setTimeout(() => { t = 0; iosRunIdle(add); }, 300); });
     this.app.workspace.onLayoutReady(() => setTimeout(add, 500));
     this.register(() => { unwatch(); document.querySelectorAll('.ios-settings-btn').forEach((e) => e.remove()); });
   }
@@ -1271,6 +1276,9 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
 
     // 找出"浮在内容上的圆角控件"
     const isFloatingPill = (el) => {
+      // 先看大小（不用读样式，最省力）：大多数元素在这一步就排除了
+      const ow = el.offsetWidth, oh = el.offsetHeight;
+      if (ow <= 30 || oh <= 30 || oh >= 120) return false;
       const cs = getComputedStyle(el);
       let floating = false, a = el;
       for (let i = 0; i < 4 && a; i++, a = a.parentElement) if (/(fixed|absolute|sticky)/.test(getComputedStyle(a).position)) { floating = true; break; }
@@ -1306,8 +1314,16 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
         }
       };
       walk(root, 0);
-      document.querySelectorAll('.ios-glass .ios-glass').forEach((e) => { e.classList.remove('ios-glass'); e.style.backdropFilter = ''; });
-      document.querySelectorAll('.ios-glass').forEach((e) => { apply(e); ro.observe(e); clearInner(e); clearBacking(e); });
+      document.querySelectorAll('.ios-glass .ios-glass').forEach((e) => { e.classList.remove('ios-glass'); e.style.backdropFilter = ''; delete e.dataset.iosGlassDone; ro.unobserve(e); });
+      document.querySelectorAll('.ios-glass').forEach((e) => {
+        apply(e);
+        // 清底色要量很多东西、读很多样式，很费力：胶囊没变（大小和里面的东西都一样）就不再做一遍
+        const sig = `${e.offsetWidth}x${e.offsetHeight}x${e.getElementsByTagName('*').length}`;
+        if (e.dataset.iosGlassDone === sig) return;
+        if (!e.dataset.iosGlassDone) ro.observe(e);
+        e.dataset.iosGlassDone = sig;
+        clearInner(e); clearBacking(e);
+      });
     };
     // 胶囊外面如果还包着一层整条的底色（比如键盘上方工具栏的白条），会把后面的内容挡住，玻璃就白加了
     const opaque = (bg) => bg && bg !== 'transparent' && !/,\s*0\)$/.test(bg);
@@ -1354,17 +1370,17 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
     let t = 0;
     // 键盘上方的工具栏这类东西是后来才出现的，所以要看整棵树的变化；正文里打字产生的变化忽略掉
     const inContent = (n) => { const e = n && (n.nodeType === 1 ? n : n.parentElement); return !!(e && e.closest('.cm-scroller, .markdown-preview-view')); };
-    const unwatch = this.watch((rs) => { if (rs.every((r) => inContent(r.target) || iosIgnorable(r))) return; if (!t) t = setTimeout(() => { t = 0; iosRunIdle(tag); }, 250); });
+    // 文件列表、弹窗、菜单里面的变化不用管：那些地方本来就不找胶囊
+    const inSkipped = (r) => { const e = r.target && (r.target.nodeType === 1 ? r.target : r.target.parentElement); return !!(e && e.closest && e.closest('.nav-files-container, .modal-container, .menu')); };
+    const unwatch = this.watch((rs) => { if (rs.every((r) => inContent(r.target) || iosIgnorable(r) || inSkipped(r))) return; if (!t) t = setTimeout(() => { t = 0; iosRunIdle(tag); }, 250); });
     this.registerDomEvent(window, 'focusin', () => setTimeout(tag, 350));
     this.registerDomEvent(window, 'resize', () => { setTimeout(tag, 300); setTimeout(tag, 1200); });
-    const editing = () => { const e = document.activeElement; return !!(e && (e.isContentEditable || /^(TEXTAREA|INPUT)$/.test(e.tagName))); };
-    // （之前编辑时每秒整理一次，整理很费力，打字时就会一秒顿一下；键盘弹出/收起已经由下面的视口变化接住）
-    void editing;
+    // 键盘弹出/收起由下面的视口变化接住（以前编辑时每秒整理一次，打字会一秒顿一下）
     if (window.visualViewport) this.registerDomEvent(window.visualViewport, 'resize', () => setTimeout(tag, 300));
     this.registerEvent(this.app.workspace.on('layout-change', () => setTimeout(tag, 300)));
     this.registerEvent(this.app.workspace.on('active-leaf-change', () => setTimeout(tag, 300)));
     this.app.workspace.onLayoutReady(() => setTimeout(tag, 500));
-    this.register(() => { unwatch(); document.querySelectorAll('.ios-glass').forEach((e) => { e.classList.remove('ios-glass'); e.style.backdropFilter = ''; delete e.dataset.iosLg; }); document.querySelectorAll('.ios-glass-clear').forEach((e) => e.classList.remove('ios-glass-clear')); document.querySelectorAll('.ios-glass-backing').forEach((e) => { e.style.removeProperty('background-color'); e.style.removeProperty('box-shadow'); e.style.removeProperty('border-color'); e.classList.remove('ios-glass-backing'); }); });
+    this.register(() => { unwatch(); document.querySelectorAll('.ios-glass').forEach((e) => { e.classList.remove('ios-glass'); e.style.backdropFilter = ''; delete e.dataset.iosLg; delete e.dataset.iosGlassDone; }); document.querySelectorAll('.ios-glass-clear').forEach((e) => e.classList.remove('ios-glass-clear')); document.querySelectorAll('.ios-glass-backing').forEach((e) => { e.style.removeProperty('background-color'); e.style.removeProperty('box-shadow'); e.style.removeProperty('border-color'); e.classList.remove('ios-glass-backing'); }); });
   }
 
   /* ---------- 点顶部回到最上面 ---------- */
