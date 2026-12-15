@@ -3,6 +3,7 @@
    menus that grow out of their button, a meta line under the title, tidier sidebar, and note styling.
    Ported from the standalone bounce-scroll plugin; works on raw DOM, so it is left untyped. */
 import { Component, Platform, Menu, Notice, TFile, setIcon, Modal, apiVersion } from 'obsidian';
+import { carry, springVars, TRAVEL } from './spring';
 
 /* ---------- 按 iOS UIScrollView 的物理模型 ----------
  * 1. 拉过边缘：橡皮筋阻尼 b = (1 - 1/(x*c/d + 1)) * d，c = 0.55
@@ -122,6 +123,12 @@ export class IosUi extends Component {
   onload() {
     document.body.classList.add('bounce-on');
     this.register(() => document.body.classList.remove('bounce-on'));
+    // 弹簧动画（FlClash 那种）：开头算一次放进 CSS 变量，之后不占打字、滚动的时间
+    if (!reduceMotion()) {
+      const vars = springVars();
+      for (const [k, v] of Object.entries(vars)) document.body.style.setProperty(k, v);
+      this.register(() => { for (const k of Object.keys(vars)) document.body.style.removeProperty(k); });
+    }
     this.setupWatch();
     try { this.setupPickSections(); } catch (e) { console.error(e); }
     try { this.setupFolderMotion(); } catch (e) { console.error(e); }
@@ -1467,12 +1474,17 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
     const bgOf = (el) => { while (el) { const c = getComputedStyle(el).backgroundColor; if (c && c !== 'transparent' && !/rgba\(.*,\s*0\)$/.test(c)) return c; el = el.parentElement; } return 'var(--background-primary)'; };
     // 跟 iOS 一样：按钮区不预先垫着，滑多远就露多宽，按钮跟着手指"长"出来
     const EASE = 'cubic-bezier(.25,1,.5,1)';
-    const slide = (o, x, anim, done) => {
-      const t = anim ? `transform 380ms ${EASE}` : '';
+    const CLOSE = { stiffness: TRAVEL.stiffness, ratio: 1 };          // 收起时不冲过头
+    // 松手后带着手指的速度继续走，再像弹簧一样停稳；系统设了「减少动画」就用原来的曲线
+    const slide = (o, x, anim, done, speed = 0) => {
+      const from = o.x || 0; o.x = x;
+      let ms = 380, ease = EASE;
+      if (anim && !reduceMotion() && Math.abs(x - from) >= 1) { const c = carry(x ? TRAVEL : CLOSE, from, x, speed); ms = c.ms; ease = c.easing; }
+      const t = anim ? `transform ${ms}ms ${ease}` : '';
       o.title.style.transition = t;
       o.title.style.transform = x ? `translate3d(${x}px,0,0)` : '';
-      if (o.actions) { o.actions.style.transition = anim ? `width 380ms ${EASE}` : ''; o.actions.style.width = Math.abs(x) + 'px'; }
-      if (done) anim ? setTimeout(done, 390) : done();
+      if (o.actions) { o.actions.style.transition = anim ? `width ${ms}ms ${ease}` : ''; o.actions.style.width = Math.abs(x) + 'px'; }
+      if (done) anim ? setTimeout(done, ms + 10) : done();
     };
     const cleanup = (o) => { o.actions && o.actions.remove(); o.actions = null; o.title.style.transition = ''; o.title.classList.remove('ios-swiping'); };
     const closeOpen = (anim = true) => { if (!openSw) return; const o = openSw; openSw = null; slide(o, 0, anim, () => cleanup(o)); };
@@ -1618,8 +1630,8 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
       const vEff = dur < 250 ? (Math.abs(vAvg) > Math.abs(o.v) ? vAvg : o.v) : o.v;
       const vOpen = vEff * sign(o);
       const open = vOpen > 0.35 || (vOpen > -0.2 && o.dx > widthOf(o) * 0.45);
-      if (open) { slide(o, sign(o) * widthOf(o), true); openSw = o; }
-      else slide(o, 0, true, () => cleanup(o));
+      if (open) { slide(o, sign(o) * widthOf(o), true, undefined, vEff); openSw = o; }
+      else slide(o, 0, true, () => cleanup(o), vEff);
     };
     this.registerDomEvent(window, 'touchend', end, { capture: true, passive: false });
     this.registerDomEvent(window, 'touchcancel', end, { capture: true, passive: false });
