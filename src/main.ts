@@ -6,7 +6,7 @@ import { Fold, Level, createFold } from "./fold/editor";
 import type { Pick } from "./fold/ai";
 import { IosUi } from "./ios/ui";
 import { fadeInText, smoothCaret, typewriterScroll } from "./ios/motion";
-import { FocusMode, focusParagraph } from "./focus";
+import { FocusMode, focusParagraph, focusToggled } from "./focus";
 import { colourSettingsList } from "./settings-icons";
 import { openParagraphMenu, paragraphMenu } from "./paragraph-menu";
 import { Sample, SampleKind } from "./settings-preview";
@@ -273,6 +273,15 @@ export default class MoreToolsPlugin extends Plugin {
 
 	/** Side panels close for focus mode and open again after it, if they were open. */
 	private onFocusChange(on: boolean) {
+		// Every open editor marks (or stops marking) the paragraph being written.
+		this.app.workspace.iterateAllLeaves((leaf) => {
+			const cm = (leaf.view as unknown as { editor?: { cm?: { dispatch(t: unknown): void } } }).editor?.cm;
+			try {
+				cm?.dispatch({ effects: focusToggled.of(null) });
+			} catch {
+				// an editor that is being taken down: nothing to mark
+			}
+		});
 		type Split = { collapsed?: boolean; collapse(): void; expand(): void };
 		const ws = this.app.workspace as unknown as { leftSplit?: Split; rightSplit?: Split };
 		if (on) {

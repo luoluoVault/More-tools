@@ -3,7 +3,6 @@
    menus that grow out of their button, a meta line under the title, tidier sidebar, and note styling.
    Ported from the standalone bounce-scroll plugin; works on raw DOM, so it is left untyped. */
 import { Component, Platform, Menu, Notice, TFile, setIcon, Modal, apiVersion } from 'obsidian';
-import { carry, springCurve, springVars, TRAVEL, SETTLE, GLIDE } from './spring';
 
 /* ---------- 按 iOS UIScrollView 的物理模型 ----------
  * 1. 拉过边缘：橡皮筋阻尼 b = (1 - 1/(x*c/d + 1)) * d，c = 0.55
@@ -61,6 +60,8 @@ const iosMenuOnly = (r) => {
 // 正文里打字产生的界面变化、插件自己画的标题信息行：别的功能都不需要为此重新整理（打字时会一顿一顿）
 const iosInContent = (n) => { const e = n && (n.nodeType === 1 ? n : n.parentElement); return !!(e && e.closest && e.closest('.cm-scroller, .markdown-preview-view, .ios-note-meta')); };
 const iosIgnorable = (r) => iosInContent(r.target) || iosMenuOnly(r) || [...r.addedNodes, ...r.removedNodes].every((n) => n.nodeType === 1 && n.classList && n.classList.contains('ios-note-meta'));
+// 侧栏文件列表里的变化（滚动时它会不停地补画、拿掉行）：只有管文件列表的功能需要看，别的功能看了只会白忙
+const iosInFileList = (r) => { const e = r.target && (r.target.nodeType === 1 ? r.target : r.target.parentElement); return !!(e && e.closest && e.closest('.nav-files-container')); };
 // 菜单动画进行时，别的整理工作先等一等，免得动画中途卡一下
 const iosRunIdle = (fn) => { const w = (window.__iosBusy || 0) - performance.now(); if (w > 0) setTimeout(fn, w + 30); else fn(); };
 
@@ -123,12 +124,6 @@ export class IosUi extends Component {
   onload() {
     document.body.classList.add('bounce-on');
     this.register(() => document.body.classList.remove('bounce-on'));
-    // 弹簧动画（FlClash 那种）：开头算一次放进 CSS 变量，之后不占打字、滚动的时间
-    if (!reduceMotion()) {
-      const vars = springVars();
-      for (const [k, v] of Object.entries(vars)) document.body.style.setProperty(k, v);
-      this.register(() => { for (const k of Object.keys(vars)) document.body.style.removeProperty(k); });
-    }
     this.setupWatch();
     try { this.setupPickSections(); } catch (e) { console.error(e); }
     try { this.setupFolderMotion(); } catch (e) { console.error(e); }
@@ -237,7 +232,6 @@ export class IosUi extends Component {
     safe('文件夹卡片', () => this.setupFolderCards());
     safe('文件顺序防闪', () => this.setupOrderLock());
     safe('菜单从按钮长出来', () => this.setupPopoverMorph());
-    safe('窗口从按钮里展开', () => this.setupExpand());
     safe('导航栏不误触', () => this.setupNavbarDeadZone());
     safe('体检', () => this.setupHealthCheck());
   }
@@ -342,8 +336,7 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
   }
 
   folderMotion(item) {
-    // 展开用弹簧（带一点点回弹），收起用不冲过头的那条（FlClash 那种）
-    const curve = springCurve(item.collapsed ? GLIDE : TRAVEL);
+    const DUR = 420;
     const kids = item.childrenEl, el = item.el, closing = item.collapsed;
     const box = el.closest('.nav-files-container');
     // 上一次还没放完（点到一半又点）：从它眼下露出的高度接着走
@@ -385,7 +378,7 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
     const a = Math.min(from ?? (closing ? H : 0), D), b = closing ? 0 : D;
     const inner = (v) => v - H;                          // 卡片里、这一组下面的东西
     const outer = (v) => v - H - X * (1 - v / D);        // 卡片外面的东西（连「还有 N 项」那一行一起）
-    const opt = { duration: curve.ms, easing: curve.easing, fill: 'forwards' };
+    const opt = { duration: DUR, easing: SMOOTH, fill: 'forwards' };
     const anims = [];
     // 这一组的高度定住：动画期间 Obsidian 怎么改它的预留高度都不影响排版
     const lock = { boxSizing: 'border-box', height: H + 'px', minHeight: H + 'px', maxHeight: H + 'px' };
@@ -484,13 +477,16 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
   }
 
   setupFolderCards() {
-    const countIn = (folder) => {
-      let n = 0;
-      const walk = (f) => { for (const c of f.children || []) { if (c.children) walk(c); else if (c.extension === 'md') n++; } };
-      walk(folder);
-      return n;
-    };
     const sync = () => {
+      // 同一次整理里，每个文件夹只数一遍（以前每个文件夹都把自己下面所有子文件夹重新数一遍）
+      const memo = new Map();
+      const countIn = (folder) => {
+        if (memo.has(folder)) return memo.get(folder);
+        let n = 0;
+        for (const c of folder.children || []) { if (c.children) n += countIn(c); else if (c.extension === 'md') n++; }
+        memo.set(folder, n);
+        return n;
+      };
       document.querySelectorAll('.nav-files-container .nav-folder-title[data-path]').forEach((title) => {
         const f = this.app.vault.getAbstractFileByPath(title.getAttribute('data-path'));
         if (!f || !f.children) return;
@@ -809,12 +805,7 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
       return moving(String(last.transform || '')) || moving(String(last.translate || '')) || String(op) === '0';
     };
     const origAnimate = Element.prototype.animate;
-    this.nativeAnimate = origAnimate;
-    this.looksLikeLeaving = looksLikeLeaving;
-    const self = this;
     Element.prototype.animate = function (kf, opts) {
-      // 别的部分（展开效果）先看一眼：它要接管的动画由它来放
-      if (self.animHooks) for (const h of self.animHooks) { const r = h(this, kf, opts); if (r) return r; }
       // 打开：Obsidian 自己也会放一段「从底部往上滑」的动画，而且它的优先级比我们的高，
       // 会把我们的水滴动画盖掉，等它放完，我们的才接上——这就是那一「顿」。换成一段空动画（时长照旧，不动任何东西）。
       if (this.classList && this.classList.contains('ios-popover') && !this.classList.contains('ios-pop-closing') && !looksLikeLeaving(kf)) {
@@ -850,132 +841,6 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
     });
     mo.observe(document.body, { childList: true, subtree: false });
     this.register(() => mo.disconnect());
-  }
-
-  /* ---------- 展开效果（FlClash 那种）：点一颗按钮打开的窗口从那颗按钮里长出来，关的时候缩回去 ----------
-   * 只用位移、缩放和透明度（手机上不卡）；系统设了「减少动画」就不做。
-   * 底部弹出的菜单、面板和侧栏，如果 Obsidian 自己用动画把它们滑出来，就把那段动画换成弹簧曲线。
-   */
-  setupExpand() {
-    if (reduceMotion()) return;
-    const native = this.nativeAnimate || Element.prototype.animate;
-    const leaving = this.looksLikeLeaving || (() => false);
-    const play = (el, kf, opts) => native.call(el, kf, opts);
-    const OPEN = springCurve(SETTLE), SHUT = springCurve(GLIDE);
-    let tap = { t: 0, el: null, r: null };
-    this.registerDomEvent(document, 'pointerdown', (e) => {
-      const el = e.target.closest && e.target.closest('button, .clickable-icon, .mobile-navbar-action, .mobile-toolbar-option, .view-action, .menu-item, .vertical-tab-nav-item, .setting-item, .tree-item-self, [role="button"]');
-      if (!el) return;
-      const r = el.getBoundingClientRect();
-      if (r.width > 0 && r.height > 0 && r.height < innerHeight * 0.4) tap = { t: performance.now(), el, r };
-    }, true);
-    const onScreen = (r) => r && r.width > 0 && r.height > 0 && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
-    // 从 a 这个框变到 b 这个框（以左上角为准）
-    const toBox = (a, b) => `translate(${Math.round(a.left - b.left)}px, ${Math.round(a.top - b.top)}px) scale(${Math.max(0.04, a.width / b.width)}, ${Math.max(0.04, a.height / b.height)})`;
-    // 关的时候：按钮还在屏幕上，就缩回按钮里；不在了就照 Obsidian 原来的关法
-    const backTo = (info) => {
-      const el = info.src.el;
-      if (!el || !el.isConnected || !el.getClientRects().length) return null;
-      const r = el.getBoundingClientRect();
-      return onScreen(r) ? r : null;
-    };
-    const grow = (box) => {
-      const modal = box.querySelector(':scope > .modal');
-      if (!modal || performance.now() - tap.t > 700 || !tap.r) return;
-      const info = { src: tap, to: null, closing: false };
-      tap = { t: 0, el: null, r: null };
-      modal._mtExpand = info;
-      // 手机上 Obsidian 会让整个窗口从右边滑进来：那段滑动先直接放完，不然量到的位置在屏幕右边，
-      // 窗口就变成从右上角出来，而不是从你点的按钮里出来
-      for (const el of [box, modal]) for (const a of el.getAnimations()) { try { a.finish(); } catch (e) { a.cancel(); } }
-      const to = modal.getBoundingClientRect();
-      if (to.width < 40 || to.height < 40) return;
-      info.to = to;
-      info.anim = play(modal, [
-        { transformOrigin: '0 0', transform: toBox(info.src.r, to), opacity: 0 },
-        { transformOrigin: '0 0', opacity: 1, offset: 0.3 },
-        { transformOrigin: '0 0', transform: 'none', opacity: 1 },
-      ], { duration: OPEN.ms, easing: OPEN.easing });
-    };
-    // Obsidian 自己让窗口离开时（滑下去、淡出）：换成缩回按钮里
-    const SHEETS = '.menu.mod-sheet:not(.ios-popover), .modal.mod-sheet, .workspace-drawer';
-    const hook = (el, kf, opts) => {
-      if (!(el instanceof Element)) return null;
-      // 刚点了按钮、窗口正要出来：Obsidian 给整个窗口放的滑入动画不放了，改由窗口从按钮里长出来
-      if (el.matches('.modal-container') && !leaving(kf) && performance.now() - tap.t < 700) {
-        const d = opts && typeof opts === 'object' ? opts.duration : opts;
-        return play(el, [], { duration: +d || 0 });
-      }
-      // Obsidian 让整个窗口滑走时：窗口停在原地缩回按钮里，外面这层等它缩完再拿掉
-      if (el.matches('.modal-container') && leaving(kf)) {
-        const m = el.querySelector(':scope > .modal'), mi = m && m._mtExpand;
-        const back = mi && mi.to && !mi.closing ? backTo(mi) : null;
-        if (back) {
-          mi.closing = true;
-          const now = m.getBoundingClientRect();
-          play(m, [
-            { transformOrigin: '0 0', transform: 'none', opacity: 1 },
-            { transformOrigin: '0 0', opacity: 1, offset: 0.55 },
-            { transformOrigin: '0 0', transform: toBox(back, now), opacity: 0 },
-          ], { duration: SHUT.ms, easing: SHUT.easing, fill: 'forwards' });
-          return play(el, [{ opacity: 1 }, { opacity: 1 }], { duration: SHUT.ms, fill: 'forwards' });
-        }
-        return null;
-      }
-      const info = el._mtExpand;
-      if (info && info.to && leaving(kf)) {
-        const back = backTo(info);
-        if (!back) return null;
-        info.closing = true;
-        const now = el.getBoundingClientRect();
-        return play(el, [
-          { transformOrigin: '0 0', transform: 'none', opacity: 1 },
-          { transformOrigin: '0 0', opacity: 1, offset: 0.55 },
-          { transformOrigin: '0 0', transform: toBox(back, now), opacity: 0 },
-        ], { duration: SHUT.ms, easing: SHUT.easing, fill: 'forwards' });
-      }
-      // 底部升起的菜单、面板、侧栏：Obsidian 放的那段打开动画换成弹簧（不冲过头，免得边上露缝）
-      if (!info && el.matches(SHEETS) && !leaving(kf) && opts && typeof opts === 'object' && opts.duration > 0 && opts.duration < 1000) {
-        return play(el, kf, { ...opts, duration: SHUT.ms, easing: SHUT.easing });
-      }
-      return null;
-    };
-    (this.animHooks || (this.animHooks = [])).push(hook);
-    this.register(() => { this.animHooks = this.animHooks.filter((h) => h !== hook); });
-    // Obsidian 直接把窗口拿掉（没有离开动画）：放一块同色的影子缩回按钮里
-    const shadow = (modal) => {
-      const info = modal._mtExpand;
-      if (!info || info.closing || !info.to) return;
-      info.closing = true;
-      const back = backTo(info);
-      if (!back) return;
-      const cs = getComputedStyle(modal);
-      const g = document.createElement('div');
-      g.className = 'mt-expand-ghost';
-      const to = info.to;
-      Object.assign(g.style, { left: to.left + 'px', top: to.top + 'px', width: to.width + 'px', height: to.height + 'px', borderRadius: cs.borderTopLeftRadius || '12px' });
-      document.body.appendChild(g);
-      const a = play(g, [
-        { transformOrigin: '0 0', transform: 'none', opacity: 1 },
-        { transformOrigin: '0 0', opacity: 0.9, offset: 0.5 },
-        { transformOrigin: '0 0', transform: toBox(back, to), opacity: 0 },
-      ], { duration: SHUT.ms, easing: SHUT.easing, fill: 'forwards' });
-      const drop = () => g.remove();
-      a.onfinish = drop; a.oncancel = drop;
-      setTimeout(drop, SHUT.ms + 200);
-    };
-    const mo = new MutationObserver((rs) => {
-      for (const rec of rs) {
-        for (const n of rec.addedNodes) if (n.nodeType === 1 && n.classList.contains('modal-container')) grow(n);
-        for (const n of rec.removedNodes) {
-          if (n.nodeType !== 1 || !n.classList.contains('modal-container')) continue;
-          const m = n.querySelector(':scope > .modal');
-          if (m) { shadow(m); delete m._mtExpand; }   // 设置这类窗口每次打开用的是同一个，下次重新算
-        }
-      }
-    });
-    mo.observe(document.body, { childList: true });
-    this.register(() => { mo.disconnect(); document.querySelectorAll('.mt-expand-ghost').forEach((g) => g.remove()); });
   }
 
   /* ---------- 体检：Obsidian 更新后，逐项检查插件要改的部件还在不在 ---------- */
@@ -1191,7 +1056,7 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
     this.registerEvent(app.vault.on('modify', (f) => { counts.delete(f.path); soon(400); }));
     this.registerEvent(app.vault.on('rename', (f, old) => { counts.delete(old); soon(); }));
     // 标题区被重绘时补回来
-    const unwatch = this.watch((rs) => { if (rs.every(iosIgnorable)) return; soon(250); });
+    const unwatch = this.watch((rs) => { if (rs.every((r) => iosIgnorable(r) || iosInFileList(r))) return; soon(250); });
     app.workspace.onLayoutReady(() => soon(300));
     this.register(() => { unwatch(); document.querySelectorAll('.ios-note-meta').forEach((e) => e.remove()); });
   }
@@ -1273,7 +1138,7 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
       });
     };
     let t = 0;
-    const unwatch = this.watch((rs) => { if (rs.every(iosIgnorable)) return; if (!t) t = setTimeout(() => { t = 0; iosRunIdle(sync); }, 250); });
+    const unwatch = this.watch((rs) => { if (rs.every((r) => iosIgnorable(r) || iosInFileList(r))) return; if (!t) t = setTimeout(() => { t = 0; iosRunIdle(sync); }, 250); });
     this.app.workspace.onLayoutReady(() => setTimeout(sync, 600));
     this.register(() => {
       unwatch();
@@ -1301,7 +1166,7 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
       });
     };
     let t = 0;
-    const unwatch = this.watch((rs) => { if (rs.every(iosIgnorable)) return; if (!t) t = setTimeout(() => { t = 0; iosRunIdle(add); }, 300); });
+    const unwatch = this.watch((rs) => { if (rs.every((r) => iosIgnorable(r) || iosInFileList(r))) return; if (!t) t = setTimeout(() => { t = 0; iosRunIdle(add); }, 300); });
     this.app.workspace.onLayoutReady(() => setTimeout(add, 500));
     this.register(() => { unwatch(); document.querySelectorAll('.ios-settings-btn').forEach((e) => e.remove()); });
   }
@@ -1411,6 +1276,9 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
 
     // 找出"浮在内容上的圆角控件"
     const isFloatingPill = (el) => {
+      // 先看大小（不用读样式，最省力）：大多数元素在这一步就排除了
+      const ow = el.offsetWidth, oh = el.offsetHeight;
+      if (ow <= 30 || oh <= 30 || oh >= 120) return false;
       const cs = getComputedStyle(el);
       let floating = false, a = el;
       for (let i = 0; i < 4 && a; i++, a = a.parentElement) if (/(fixed|absolute|sticky)/.test(getComputedStyle(a).position)) { floating = true; break; }
@@ -1446,8 +1314,16 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
         }
       };
       walk(root, 0);
-      document.querySelectorAll('.ios-glass .ios-glass').forEach((e) => { e.classList.remove('ios-glass'); e.style.backdropFilter = ''; });
-      document.querySelectorAll('.ios-glass').forEach((e) => { apply(e); ro.observe(e); clearInner(e); clearBacking(e); });
+      document.querySelectorAll('.ios-glass .ios-glass').forEach((e) => { e.classList.remove('ios-glass'); e.style.backdropFilter = ''; delete e.dataset.iosGlassDone; ro.unobserve(e); });
+      document.querySelectorAll('.ios-glass').forEach((e) => {
+        apply(e);
+        // 清底色要量很多东西、读很多样式，很费力：胶囊没变（大小和里面的东西都一样）就不再做一遍
+        const sig = `${e.offsetWidth}x${e.offsetHeight}x${e.getElementsByTagName('*').length}`;
+        if (e.dataset.iosGlassDone === sig) return;
+        if (!e.dataset.iosGlassDone) ro.observe(e);
+        e.dataset.iosGlassDone = sig;
+        clearInner(e); clearBacking(e);
+      });
     };
     // 胶囊外面如果还包着一层整条的底色（比如键盘上方工具栏的白条），会把后面的内容挡住，玻璃就白加了
     const opaque = (bg) => bg && bg !== 'transparent' && !/,\s*0\)$/.test(bg);
@@ -1494,17 +1370,17 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
     let t = 0;
     // 键盘上方的工具栏这类东西是后来才出现的，所以要看整棵树的变化；正文里打字产生的变化忽略掉
     const inContent = (n) => { const e = n && (n.nodeType === 1 ? n : n.parentElement); return !!(e && e.closest('.cm-scroller, .markdown-preview-view')); };
-    const unwatch = this.watch((rs) => { if (rs.every((r) => inContent(r.target) || iosIgnorable(r))) return; if (!t) t = setTimeout(() => { t = 0; iosRunIdle(tag); }, 250); });
+    // 文件列表、弹窗、菜单里面的变化不用管：那些地方本来就不找胶囊
+    const inSkipped = (r) => { const e = r.target && (r.target.nodeType === 1 ? r.target : r.target.parentElement); return !!(e && e.closest && e.closest('.nav-files-container, .modal-container, .menu')); };
+    const unwatch = this.watch((rs) => { if (rs.every((r) => inContent(r.target) || iosIgnorable(r) || inSkipped(r))) return; if (!t) t = setTimeout(() => { t = 0; iosRunIdle(tag); }, 250); });
     this.registerDomEvent(window, 'focusin', () => setTimeout(tag, 350));
     this.registerDomEvent(window, 'resize', () => { setTimeout(tag, 300); setTimeout(tag, 1200); });
-    const editing = () => { const e = document.activeElement; return !!(e && (e.isContentEditable || /^(TEXTAREA|INPUT)$/.test(e.tagName))); };
-    // （之前编辑时每秒整理一次，整理很费力，打字时就会一秒顿一下；键盘弹出/收起已经由下面的视口变化接住）
-    void editing;
+    // 键盘弹出/收起由下面的视口变化接住（以前编辑时每秒整理一次，打字会一秒顿一下）
     if (window.visualViewport) this.registerDomEvent(window.visualViewport, 'resize', () => setTimeout(tag, 300));
     this.registerEvent(this.app.workspace.on('layout-change', () => setTimeout(tag, 300)));
     this.registerEvent(this.app.workspace.on('active-leaf-change', () => setTimeout(tag, 300)));
     this.app.workspace.onLayoutReady(() => setTimeout(tag, 500));
-    this.register(() => { unwatch(); document.querySelectorAll('.ios-glass').forEach((e) => { e.classList.remove('ios-glass'); e.style.backdropFilter = ''; delete e.dataset.iosLg; }); document.querySelectorAll('.ios-glass-clear').forEach((e) => e.classList.remove('ios-glass-clear')); document.querySelectorAll('.ios-glass-backing').forEach((e) => { e.style.removeProperty('background-color'); e.style.removeProperty('box-shadow'); e.style.removeProperty('border-color'); e.classList.remove('ios-glass-backing'); }); });
+    this.register(() => { unwatch(); document.querySelectorAll('.ios-glass').forEach((e) => { e.classList.remove('ios-glass'); e.style.backdropFilter = ''; delete e.dataset.iosLg; delete e.dataset.iosGlassDone; }); document.querySelectorAll('.ios-glass-clear').forEach((e) => e.classList.remove('ios-glass-clear')); document.querySelectorAll('.ios-glass-backing').forEach((e) => { e.style.removeProperty('background-color'); e.style.removeProperty('box-shadow'); e.style.removeProperty('border-color'); e.classList.remove('ios-glass-backing'); }); });
   }
 
   /* ---------- 点顶部回到最上面 ---------- */
@@ -1607,16 +1483,12 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
     const bgOf = (el) => { while (el) { const c = getComputedStyle(el).backgroundColor; if (c && c !== 'transparent' && !/rgba\(.*,\s*0\)$/.test(c)) return c; el = el.parentElement; } return 'var(--background-primary)'; };
     // 跟 iOS 一样：按钮区不预先垫着，滑多远就露多宽，按钮跟着手指"长"出来
     const EASE = 'cubic-bezier(.25,1,.5,1)';
-    // 松手后带着手指的速度继续走，再像弹簧一样停稳；系统设了「减少动画」就用原来的曲线
-    const slide = (o, x, anim, done, speed = 0) => {
-      const from = o.x || 0; o.x = x;
-      let ms = 380, ease = EASE;
-      if (anim && !reduceMotion() && Math.abs(x - from) >= 1) { const c = carry(x ? TRAVEL : GLIDE, from, x, speed); ms = c.ms; ease = c.easing; }
-      const t = anim ? `transform ${ms}ms ${ease}` : '';
+    const slide = (o, x, anim, done) => {
+      const t = anim ? `transform 380ms ${EASE}` : '';
       o.title.style.transition = t;
       o.title.style.transform = x ? `translate3d(${x}px,0,0)` : '';
-      if (o.actions) { o.actions.style.transition = anim ? `width ${ms}ms ${ease}` : ''; o.actions.style.width = Math.abs(x) + 'px'; }
-      if (done) anim ? setTimeout(done, ms + 10) : done();
+      if (o.actions) { o.actions.style.transition = anim ? `width 380ms ${EASE}` : ''; o.actions.style.width = Math.abs(x) + 'px'; }
+      if (done) anim ? setTimeout(done, 390) : done();
     };
     const cleanup = (o) => { o.actions && o.actions.remove(); o.actions = null; o.title.style.transition = ''; o.title.classList.remove('ios-swiping'); };
     const closeOpen = (anim = true) => { if (!openSw) return; const o = openSw; openSw = null; slide(o, 0, anim, () => cleanup(o)); };
@@ -1762,8 +1634,8 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
       const vEff = dur < 250 ? (Math.abs(vAvg) > Math.abs(o.v) ? vAvg : o.v) : o.v;
       const vOpen = vEff * sign(o);
       const open = vOpen > 0.35 || (vOpen > -0.2 && o.dx > widthOf(o) * 0.45);
-      if (open) { slide(o, sign(o) * widthOf(o), true, undefined, vEff); openSw = o; }
-      else slide(o, 0, true, () => cleanup(o), vEff);
+      if (open) { slide(o, sign(o) * widthOf(o), true); openSw = o; }
+      else slide(o, 0, true, () => cleanup(o));
     };
     this.registerDomEvent(window, 'touchend', end, { capture: true, passive: false });
     this.registerDomEvent(window, 'touchcancel', end, { capture: true, passive: false });
