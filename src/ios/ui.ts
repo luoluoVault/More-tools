@@ -49,6 +49,17 @@ function findScroller(target) {
   return target instanceof Element ? target.closest('.cm-scroller, .markdown-preview-view, .nav-files-container') : null;
 }
 
+// 里面那块小列表已经滑到头，但包着它的那一页还能往同一个方向滚：这一下交给外面那一页，
+// 不在小列表上回弹（以前回弹把手势吃掉，长列表下面的内容就再也滑不到）
+function outerCanMove(inner, towardTop) {
+  for (let a = inner.parentElement; a && a !== document.body; a = a.parentElement) {
+    if (a.scrollHeight > a.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(a).overflowY)) {
+      return towardTop ? a.scrollTop > 0 : a.scrollTop + a.clientHeight < a.scrollHeight - 2;
+    }
+  }
+  return false;
+}
+
 // 菜单弹出/收起引起的界面变化：和别的功能无关，别让它们为此重新整理一遍（整理很费力，会在动画收尾时顿一下）
 const MENUISH = '.menu, .menu-scroll, .suggestion-container, .ios-popover';
 const iosMenuOnly = (r) => {
@@ -165,6 +176,7 @@ export class IosUi extends Component {
       if (edgeY === null) {
         const atTop = el.scrollTop <= 0, atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 2;
         const pullDown = y > sy;
+        if (((atTop && pullDown) || (atBottom && !pullDown)) && outerCanMove(el, pullDown)) { el = null; return; }
         if (atTop && pullDown) { edgeY = sy; dir = 1; }
         else if (atBottom && !pullDown) { edgeY = sy; dir = -1; }
         else { sy = y; return; }
