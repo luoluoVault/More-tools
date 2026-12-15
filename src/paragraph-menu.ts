@@ -8,7 +8,6 @@ import { App, FuzzySuggestModal, Menu, Notice, Platform, TFile } from "obsidian"
 import type { Extension } from "@codemirror/state";
 import { EditorSelection } from "@codemirror/state";
 import { EditorView, ViewPlugin, ViewUpdate } from "@codemirror/view";
-import { focusToggled, isFocusOn } from "./focus";
 
 /** How far a paragraph is looked for in each direction; a longer one is cut there. */
 const MOST_LINES = 400;
@@ -203,8 +202,7 @@ export function paragraphMenu(app: App): Extension {
 			}
 
 			update(u: ViewUpdate) {
-				const toggled = u.transactions.some((t) => t.effects.some((e) => e.is(focusToggled)));
-				if (toggled || u.selectionSet || u.docChanged || u.focusChanged || u.geometryChanged || u.viewportChanged) this.queue();
+				if (u.selectionSet || u.docChanged || u.focusChanged || u.geometryChanged || u.viewportChanged) this.queue();
 			}
 
 			destroy() {
@@ -219,12 +217,8 @@ export function paragraphMenu(app: App): Extension {
 			}
 
 			private queue() {
-				// The bar is drawn on phones only, and is hidden in focus mode: measure nothing then.
+				// The bar is drawn on phones only: measure nothing elsewhere.
 				if (this.queued || !Platform.isMobile) return;
-				if (isFocusOn()) {
-					this.bar.removeClass("is-shown");
-					return;
-				}
 				this.queued = true;
 				this.view.requestMeasure({ read: (v) => this.read(v), write: (m) => this.write(m) });
 			}

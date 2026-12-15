@@ -1,176 +1,3 @@
-/* ---------- Fold view ---------- */
-
-.mt-panel {
-	background: var(--background-primary);
-	border-bottom: none !important;
-}
-
-.cm-panels-top:has(.mt-panel) {
-	border-bottom: none;
-	background: var(--background-primary);
-}
-
-.mt-bar {
-	position: relative;
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	gap: 12px;
-	padding: 10px 16px;
-	background: var(--background-primary);
-}
-
-.mt-seg {
-	position: relative;
-	display: flex;
-	padding: 2px;
-	border-radius: 8px;
-	background: var(--background-modifier-hover);
-}
-
-.mt-seg-btn,
-.mt-quiz-btn {
-	height: auto;
-	padding: 4px 12px;
-	border: none;
-	border-radius: 6px;
-	background: transparent;
-	box-shadow: none !important;
-	color: var(--text-muted);
-	font-size: var(--font-ui-small);
-	white-space: nowrap;
-	cursor: pointer;
-}
-
-/* The white pill behind the current level; it slides over when the level changes. */
-.mt-seg-thumb {
-	position: absolute;
-	top: 2px;
-	bottom: 2px;
-	left: 2px;
-	border-radius: 6px;
-	background: var(--background-primary);
-	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
-	pointer-events: none;
-}
-
-.mt-seg-thumb.is-moving {
-	transition:
-		transform 0.45s linear(0, 0.0193, 0.0686, 0.1377, 0.2184, 0.3046, 0.3917, 0.4762, 0.5559, 0.6291, 0.6951, 0.7536, 0.8045, 0.8481, 0.8850, 0.9156, 0.9406, 0.9608, 0.9767, 0.9889, 0.9981, 1.0048, 1.0095, 1.0124, 1.0141, 1.0149, 1.0148, 1.0143, 1.0134, 1.0122, 1.0110, 1.0097, 1.0084, 1.0072, 1.0060, 1.0050, 1.0041, 1.0032, 1.0025, 1.0020, 1),
-		width 0.45s linear(0, 0.0193, 0.0686, 0.1377, 0.2184, 0.3046, 0.3917, 0.4762, 0.5559, 0.6291, 0.6951, 0.7536, 0.8045, 0.8481, 0.8850, 0.9156, 0.9406, 0.9608, 0.9767, 0.9889, 0.9981, 1.0048, 1.0095, 1.0124, 1.0141, 1.0149, 1.0148, 1.0143, 1.0134, 1.0122, 1.0110, 1.0097, 1.0084, 1.0072, 1.0060, 1.0050, 1.0041, 1.0032, 1.0025, 1.0020, 1);
-}
-
-.mt-seg-btn {
-	position: relative;
-	z-index: 1;
-	transition: color 0.25s ease, opacity 0.25s ease;
-}
-
-.mt-quiz-btn {
-	transition: color 0.25s ease;
-}
-
-.mt-seg-btn.is-active {
-	color: var(--text-normal);
-}
-
-.mt-seg-btn.is-disabled {
-	opacity: 0.35;
-	cursor: default;
-}
-
-.mt-quiz-btn.is-active {
-	color: var(--interactive-accent);
-}
-
-/* A thin line under the bar while the AI is picking sentences. */
-.mt-progress {
-	position: absolute;
-	left: 0;
-	right: 0;
-	bottom: 0;
-	height: 2px;
-	overflow: hidden;
-}
-
-.mt-progress {
-	opacity: 0;
-	transition: opacity 0.3s ease;
-}
-
-.mt-progress.is-active {
-	opacity: 1;
-}
-
-/* Always running, so the line fades out instead of vanishing when the picks arrive. */
-.mt-progress::after {
-	content: "";
-	position: absolute;
-	width: 30%;
-	height: 100%;
-	background: var(--interactive-accent);
-	opacity: 0.6;
-	animation: mt-slide 1.2s ease-in-out infinite;
-}
-
-@keyframes mt-slide {
-	from {
-		left: -30%;
-	}
-	to {
-		left: 100%;
-	}
-}
-
-.mt-status {
-	max-width: var(--file-line-width);
-	margin: 0 auto;
-	padding: 0 16px;
-	text-align: center;
-	color: var(--text-muted);
-	font-size: var(--font-ui-small);
-}
-
-.mt-status > * {
-	animation: mt-fade-in 0.3s ease-out;
-}
-
-@keyframes mt-fade-in {
-	from {
-		opacity: 0;
-	}
-}
-
-.mt-status:not(:empty) {
-	padding-top: 4px;
-	padding-bottom: 4px;
-}
-
-.mt-status-action {
-	margin-left: 8px;
-	cursor: pointer;
-}
-
-/* ---------- Text in the editor ---------- */
-
-/* Sentences not picked, in the paragraph you are in. */
-.mt-faint {
-	color: var(--text-faint);
-}
-
-/* Paragraphs still waiting for the AI. */
-.mt-pending {
-	opacity: 0.4;
-}
-
-@media (prefers-reduced-motion: reduce) {
-	.mt-seg-thumb.is-moving,
-	.mt-status > * {
-		transition: none;
-		animation: none;
-	}
-}
-
 /* ========== 更好的页面 (Settings → More Tools): phone interface and note styling ==========
    Everything here hangs off body.bounce-on. It comes before the Psyche section so that,
    with both on, Psyche decides the type and spacing. */
@@ -922,14 +749,6 @@ body.mt-psyche.bounce-on .workspace-leaf-content[data-type="markdown"] .markdown
 	margin-block-end: 0 !important;
 }
 
-/* The editor runs under a floating top bar (newer phone layout): the level bar sits just below it, over the text. */
-.cm-editor.mt-float > .cm-panels-top {
-	position: absolute;
-	left: 0;
-	right: 0;
-	z-index: 2;
-}
-
 /* ---------- Editor motion (after dsh-claude-style): the caret glides, typed text fades in ---------- */
 
 /* The browser's caret cannot move smoothly, so while the drawn one stands in, it is made transparent. */
@@ -1016,98 +835,6 @@ body.mt-calm-blink .mt-caret.is-moving {
 ::highlight(mt-fade-5) { color: color-mix(in srgb, var(--text-normal) 92%, transparent); }
 ::highlight(mt-fade-6) { color: color-mix(in srgb, var(--text-normal) 97%, transparent); }
 ::highlight(mt-fade-7) { color: color-mix(in srgb, var(--text-normal) 100%, transparent); }
-
-/* ---------- 专注写作: one tap hides the bars and buttons; only the paragraph being written stays bright ---------- */
-
-body.mt-focus-fading .view-header,
-body.mt-focus-fading .workspace-tab-header-container,
-body.mt-focus-fading .mobile-navbar,
-body.mt-focus-fading .status-bar,
-body.mt-focus-fading .workspace-ribbon,
-body.mt-focus-fading .mt-panel,
-body.mt-focus-fading .ios-note-meta {
-	opacity: 0;
-	transition: opacity 220ms ease;
-	pointer-events: none;
-}
-body.mt-focus .view-header,
-body.mt-focus .workspace-tab-header-container,
-body.mt-focus .mobile-navbar,
-body.mt-focus .status-bar,
-body.mt-focus .workspace-ribbon,
-body.mt-focus .mt-panel,
-body.mt-focus .ios-note-meta {
-	display: none !important;
-}
-
-body.mt-focus-fading .markdown-source-view .cm-line,
-body.mt-focus-fading .markdown-source-view .cm-content > :not(.cm-line),
-body.mt-focus-fading .markdown-source-view .inline-title {
-	transition: opacity 260ms ease;
-}
-body.mt-focus .markdown-source-view .cm-line,
-body.mt-focus .markdown-source-view .cm-content > :not(.cm-line),
-body.mt-focus .markdown-source-view .inline-title {
-	opacity: .28;
-}
-body.mt-focus .markdown-source-view .cm-line.mt-focus-cur {
-	opacity: 1;
-}
-
-/* The top and bottom of the page fade out, so the eye stays on the middle. */
-body.mt-focus .markdown-source-view .cm-scroller {
-	-webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 14%, #000 86%, transparent 100%);
-	mask-image: linear-gradient(to bottom, transparent 0, #000 14%, #000 86%, transparent 100%);
-}
-
-.mt-focus-exit {
-	position: fixed;
-	/* Obsidian's own variable first: on Android the page runs under the status bar. */
-	top: calc(var(--safe-area-inset-top, env(safe-area-inset-top, 0px)) + 10px);
-	right: 14px;
-	z-index: 40;
-	height: 32px;
-	padding: 0 16px;
-	border-radius: 16px;
-	border: 1px solid var(--background-modifier-border);
-	background: color-mix(in srgb, var(--background-primary) 72%, transparent);
-	-webkit-backdrop-filter: blur(18px) saturate(1.6);
-	backdrop-filter: blur(18px) saturate(1.6);
-	box-shadow: 0 4px 16px rgba(0, 0, 0, .12);
-	color: var(--ios-blue, var(--interactive-accent));
-	font-size: 15px;
-	font-weight: 600;
-	cursor: pointer;
-	opacity: 0;
-	transform: translateY(-6px) scale(.96);
-	transition: opacity 220ms ease, transform 220ms ease;
-}
-.mt-focus-exit.is-shown {
-	opacity: 1;
-	transform: none;
-}
-
-/* On a phone the plugin's glass buttons float over the page; they go too, except the keyboard toolbar. */
-body.mt-focus-fading .ios-glass:not(:is(.mobile-toolbar, .mobile-toolbar *)) {
-	opacity: 0;
-	transition: opacity 220ms ease;
-	pointer-events: none;
-}
-body.mt-focus .ios-glass:not(:is(.mobile-toolbar, .mobile-toolbar *)) {
-	visibility: hidden;
-}
-/* A bigger target for a finger, and the rest of the page stays a little brighter on a phone screen. */
-body.is-phone .mt-focus-exit {
-	height: 36px;
-	padding: 0 18px;
-	border-radius: 18px;
-	font-size: 16px;
-}
-body.is-phone.mt-focus .markdown-source-view .cm-line,
-body.is-phone.mt-focus .markdown-source-view .cm-content > :not(.cm-line),
-body.is-phone.mt-focus .markdown-source-view .inline-title {
-	opacity: .34;
-}
 
 /* ---------- Settings page, laid out like iPhone Settings ---------- */
 
@@ -1296,17 +1023,6 @@ body.is-phone .mt-sample {
 }
 
 @media (prefers-reduced-motion: reduce) {
-	body.mt-focus-fading .view-header,
-	body.mt-focus-fading .workspace-tab-header-container,
-	body.mt-focus-fading .mobile-navbar,
-	body.mt-focus-fading .status-bar,
-	body.mt-focus-fading .workspace-ribbon,
-	body.mt-focus-fading .mt-panel,
-	body.mt-focus-fading .ios-note-meta,
-	body.mt-focus-fading .markdown-source-view .cm-line,
-	body.mt-focus-fading .markdown-source-view .cm-content > :not(.cm-line),
-	body.mt-focus-fading .markdown-source-view .inline-title,
-	.mt-focus-exit,
 	.mt-tw-page.is-smooth,
 	.mt-sample-caret.is-glide {
 		transition: none;
@@ -1405,9 +1121,6 @@ body.bounce-on.is-mobile .mt-recent-group {
 }
 .mt-para-bar.is-shown {
 	opacity: .35;
-}
-body.mt-focus .mt-para-bar {
-	display: none;
 }
 @media (prefers-reduced-motion: reduce) {
 	.mt-para-bar {

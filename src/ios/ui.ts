@@ -42,8 +42,8 @@ function spring(el, x0, v0) {
 function findScroller(target) {
   let el = target instanceof Element ? target : target && target.parentElement;
   while (el && el !== document.body) {
-    const cs = getComputedStyle(el);
-    if (/(auto|scroll)/.test(cs.overflowY) && el.scrollHeight > el.clientHeight + 1) return el;
+    // 先看内容是否比框高（便宜），够高了才去读样式（贵）：手指一按下就要找，越快越好
+    if (el.scrollHeight > el.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(el).overflowY)) return el;
     el = el.parentElement;
   }
   return target instanceof Element ? target.closest('.cm-scroller, .markdown-preview-view, .nav-files-container') : null;
@@ -135,7 +135,7 @@ export class IosUi extends Component {
     }
 
     /* ---- 手指拉住边缘 ---- */
-    let el = null, sx = 0, sy = 0, edgeY = null, dir = 0, off = 0, axis = null, active = false, touching = false, onRow = false;
+    let el = null, sx = 0, sy = 0, edgeY = null, dir = 0, off = 0, axis = null, active = false, touching = false, onRow = false, rowBusy = false;
     let lastY = 0, lastT = 0, fingerV = 0, lastLift = -1e9;
 
     const start = (e) => {
@@ -158,9 +158,10 @@ export class IosUi extends Component {
         const th = onRow ? 8 : 6;
         if (Math.abs(x - sx) < th && Math.abs(y - sy) < th) return;
         axis = Math.abs(y - sy) > Math.abs(x - sx) ? 'y' : 'x';
+        // 文件行的左右滑按钮开着：这一下手势不回弹。只在认出方向时查一次，不再每一帧都搜整页
+        rowBusy = axis === 'y' && onRow && !!document.querySelector('.ios-swipe-open, .ios-swiping');
       }
-      if (axis !== 'y') return;
-      if (onRow && document.querySelector('.ios-swipe-open, .ios-swiping')) return;
+      if (axis !== 'y' || rowBusy) return;
       if (edgeY === null) {
         const atTop = el.scrollTop <= 0, atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 2;
         const pullDown = y > sy;
@@ -199,16 +200,18 @@ export class IosUi extends Component {
       if (!(t instanceof Element)) return;
       const now = performance.now(), top = t.scrollTop;
       const prev = track.get(t);
-      let v = 0;
-      if (prev && now - prev.t < 120) v = 0.7 * (top - prev.top) / Math.max(1, now - prev.t) + 0.3 * prev.v;
-      track.set(t, { top, t: now, v });
-      if (touching || springs.has(t) || !prev) return;
+      if (!prev) { track.set(t, { top, t: now, v: 0 }); return; }
+      const v = now - prev.t < 120 ? 0.7 * (top - prev.top) / Math.max(1, now - prev.t) + 0.3 * prev.v : 0;
+      const prevTop = prev.top;
+      // 同一个记录反复用，滚动时不再每一帧都新建一个
+      prev.top = top; prev.t = now; prev.v = v;
+      if (touching || springs.has(t)) return;
       // 只认手指甩出去的惯性：列表变长变短时浏览器自己挪的滚动位置不算撞边
       if (now - lastLift > 2500) return;
       const max = t.scrollHeight - t.clientHeight;
       if (max <= 0) return;
-      const hitTop = top <= 0 && prev.top > 0 && v < -0.15;
-      const hitBottom = top >= max - 1 && prev.top < max - 1 && v > 0.15;
+      const hitTop = top <= 0 && prevTop > 0 && v < -0.15;
+      const hitBottom = top >= max - 1 && prevTop < max - 1 && v > 0.15;
       if (!hitTop && !hitBottom) return;
       // 内容往反方向冲：滚到顶（v<0）→ 内容往下冲
       let v0 = -v;
@@ -238,14 +241,21 @@ export class IosUi extends Component {
 
   /* ---------- 细滚动条：只在滚动时出现，停下后淡出 ---------- */
   setupScrollbar() {
-    const timers = new WeakMap();
+    // 记下每个容器最后一次滚动的时间。滚动时每一帧只记个时间，不再每一帧都关掉、重开一个计时器；
+    // 计时器到点时看一眼：停够 0.9 秒才藏起滚动条，还在滚就再等剩下的时间
+    const last = new WeakMap();
+    const hide = (el) => {
+      const wait = 900 - (performance.now() - last.get(el));
+      if (wait > 0) { setTimeout(() => hide(el), wait); return; }
+      last.delete(el);
+      el.classList.remove('ios-scrolling');
+    };
     this.registerDomEvent(document, 'scroll', (e) => {
       const el = e.target;
       if (!(el instanceof HTMLElement)) return;
-      el.classList.add('ios-scrolling');
-      clearTimeout(timers.get(el));
-      timers.set(el, setTimeout(() => el.classList.remove('ios-scrolling'), 900));
-    }, true);
+      if (!last.has(el)) { el.classList.add('ios-scrolling'); setTimeout(() => hide(el), 900); }
+      last.set(el, performance.now());
+    }, { capture: true, passive: true });
   }
 
   /* ---------- 自定义字体：读取插件文件夹里 fonts/ 下的字体文件 ---------- */
@@ -1411,8 +1421,6 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
     this.registerDomEvent(window, 'click', (e) => {
       const t = e.target instanceof Element ? e.target : null;
       if (!t || t.closest('button, a, input, textarea, .clickable-icon, .view-action, .ios-glass, .workspace-drawer, .modal, .menu, .cm-content')) return;
-      // In 专注写作 the header is gone, so the top of the page is just text: leave it alone.
-      if (document.body.classList.contains('mt-focus')) return;
       const leaf = document.querySelector('.workspace-leaf.mod-active');
       if (!leaf) return;
       const top = leaf.getBoundingClientRect().top;

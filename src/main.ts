@@ -1,12 +1,9 @@
-import { App, Editor, EditorChange, MarkdownView, Menu, Platform, Plugin, PluginSettingTab, Setting, ToggleComponent, debounce, setIcon } from "obsidian";
+import { App, Editor, EditorChange, Menu, Platform, Plugin, PluginSettingTab, Setting, ToggleComponent, debounce, setIcon } from "obsidian";
 import type { Extension } from "@codemirror/state";
 import { spaceLines } from "./spacing";
 import { EditorView } from "@codemirror/view";
-import { Fold, Level, createFold } from "./fold/editor";
-import type { Pick } from "./fold/ai";
 import { IosUi } from "./ios/ui";
 import { fadeInText, smoothCaret, typewriterScroll } from "./ios/motion";
-import { FocusMode, focusParagraph, focusToggled } from "./focus";
 import { colourSettingsList } from "./settings-icons";
 import { openParagraphMenu, paragraphMenu } from "./paragraph-menu";
 import { Sample, SampleKind } from "./settings-preview";
@@ -17,9 +14,6 @@ const SPACING_NAME =
 	lang === "zh" ? "中英文之间加空格" : lang === "zh-TW" ? "中英文之間加空格" : "Add spaces between Chinese and English";
 
 interface Settings {
-	apiKey: string;
-	baseUrl: string;
-	model: string;
 	/** Psyche-style typography for notes. */
 	psyche: boolean;
 	/** The phone interface and note styling merged in from the bounce-scroll plugin. */
@@ -38,19 +32,11 @@ interface Settings {
 	lastApiVersion?: string;
 	/** Obsidian's view defaults saved by the old "one view" option (1.3–1.5), restored once. */
 	savedViewConfig?: { defaultViewMode: unknown; livePreview: unknown } | null;
-	lastLevel: Level;
-	/** Notes left folded, and at which level. */
-	folded: Record<string, Level>;
-	/** AI picks by paragraph hash: [key sentence numbers, core sentence number, on the main line (1) or not (0)]. */
-	picks: Record<string, [number[], number, number?]>;
 	/** How often each settings page was opened, for the 常用 group at the top of the settings list. */
 	settingsUse: Record<string, number>;
 }
 
 const DEFAULTS: Settings = {
-	apiKey: "",
-	baseUrl: "https://api.deepseek.com",
-	model: "deepseek-chat",
 	psyche: true,
 	ios: true,
 	caretGlide: true,
@@ -58,44 +44,19 @@ const DEFAULTS: Settings = {
 	calmBlink: true,
 	typewriter: true,
 	pinned: [],
-	lastLevel: 2,
-	folded: {},
-	picks: {},
 	settingsUse: {},
 };
 
-/** AI picks kept in the settings file, about 40 bytes each. */
-const MAX_PICKS = 3000;
-
 export default class MoreToolsPlugin extends Plugin {
 	settings: Settings = { ...DEFAULTS };
-	cache = new Map<string, Pick>();
-	private fold!: Fold;
-	private headerButtons = new WeakSet<MarkdownView>();
-	private headerEls: HTMLElement[] = [];
 	private ui: IosUi | null = null;
 	/** Editor extensions that belong to the phone interface; emptied when it is switched off. */
 	private iosExtensions: Extension[] = [];
-	/** 专注写作, and the side panels it closed, to open them again afterwards. */
-	focus = new FocusMode((on) => this.onFocusChange(on));
-	private reopenSplits: { expand(): void }[] = [];
 
 	async onload() {
 		const data = (await this.loadData()) as Partial<Settings> | null;
-		this.settings = { ...DEFAULTS, ...data, picks: data?.picks ?? {}, folded: data?.folded ?? {}, pinned: data?.pinned ?? [], settingsUse: data?.settingsUse ?? {} };
+		this.settings = { ...DEFAULTS, ...data, pinned: data?.pinned ?? [], settingsUse: data?.settingsUse ?? {} };
 		if (!data || !("pinned" in data)) await this.importBounceScroll();
-		// Picks from before 1.12 say nothing about the main line: they are asked for again.
-		for (const [hash, [key, core, spine]] of Object.entries(this.settings.picks)) {
-			if (spine === undefined) delete this.settings.picks[hash];
-			else this.cache.set(hash, { key, core, spine: spine === 1 });
-		}
-		if (this.cache.size > MAX_PICKS) {
-			this.prunePicks();
-			this.saveSoon();
-		}
-		// The 标题 level (4) is gone: notes left there open at 骨架.
-		if ((this.settings.lastLevel as number) > 3) this.settings.lastLevel = 3;
-		for (const [path, level] of Object.entries(this.settings.folded)) if ((level as number) > 3) this.settings.folded[path] = 3;
 
 		this.restoreViewDefaults();
 
@@ -107,12 +68,9 @@ export default class MoreToolsPlugin extends Plugin {
 
 		document.body.toggleClass("mt-psyche", this.settings.psyche);
 
-		this.fold = createFold(this);
-		this.registerEditorExtension(this.fold.extension);
 		this.addSettingTab(new MoreToolsSettingTab(this.app, this));
 
 		this.registerEditorExtension(this.iosExtensions);
-		this.registerEditorExtension(focusParagraph);
 		this.registerEditorExtension(paragraphMenu(this.app));
 		this.register(colourSettingsList(this.app, { use: () => this.settings.settingsUse, save: () => this.saveSoon() }));
 		await this.retireBounceScroll();
@@ -140,82 +98,11 @@ export default class MoreToolsPlugin extends Plugin {
 		});
 
 		this.addCommand({
-			id: "fold-toggle",
-			name: "折叠阅读：开 / 关",
-			icon: "layers",
-			editorCallback: (_editor, ctx) => {
-				if (ctx instanceof MarkdownView) this.toggleFold(ctx);
-			},
-		});
-		(["原文", "关键句", "骨架"] as const).forEach((name, i) =>
-			this.addCommand({
-				id: `fold-level-${i + 1}`,
-				name: `折叠到${name}`,
-				editorCallback: (_editor, ctx) => {
-					const cm = ctx instanceof MarkdownView ? this.cmOf(ctx) : null;
-					if (cm) this.fold.setLevel(cm, (i + 1) as Level);
-				},
-			}),
-		);
-
-		this.addCommand({
-			id: "focus-writing",
-			name: "专注写作：开 / 关",
-			icon: "focus",
-			callback: () => this.toggleFocus(),
-		});
-
-		// One-tap buttons in the header of every note, on desktop and mobile.
-		const addButtons = () =>
-			this.app.workspace.iterateAllLeaves((leaf) => {
-				const view = leaf.view;
-				if (!(view instanceof MarkdownView) || this.headerButtons.has(view)) return;
-				this.headerButtons.add(view);
-				this.headerEls.push(view.addAction("focus", "专注写作", () => this.toggleFocus(view)));
-				this.headerEls.push(view.addAction("layers", "折叠阅读", () => this.toggleFold(view)));
-			});
-		this.app.workspace.onLayoutReady(addButtons);
-		this.registerEvent(this.app.workspace.on("layout-change", addButtons));
-
-		// Keep the remembered fold level with a note when it is renamed or deleted.
-		this.registerEvent(
-			this.app.vault.on("rename", (file, oldPath) => {
-				const level = this.settings.folded[oldPath];
-				if (level === undefined) return;
-				delete this.settings.folded[oldPath];
-				this.settings.folded[file.path] = level;
-				this.saveSoon();
-			}),
-		);
-		this.registerEvent(
-			this.app.vault.on("delete", (file) => {
-				if (file.path in this.settings.folded) {
-					delete this.settings.folded[file.path];
-					this.saveSoon();
-				}
-			}),
-		);
-
-		this.addCommand({
 			id: "add-cjk-spacing",
 			name: SPACING_NAME,
 			icon: "space",
 			editorCallback: (editor) => this.addSpacing(editor),
 		});
-
-		// On a phone the header has little room, so focus mode is also in the note's ⋯ menu.
-		this.registerEvent(
-			this.app.workspace.on("file-menu", (menu: Menu, _file, source: string, leaf) => {
-				if (source !== "more-options") return;
-				const view = leaf?.view instanceof MarkdownView ? leaf.view : undefined;
-				menu.addItem((item) =>
-					item
-						.setTitle(this.focus.on ? "退出专注写作" : "专注写作")
-						.setIcon("focus")
-						.onClick(() => this.toggleFocus(view)),
-				);
-			}),
-		);
 
 		this.addCommand({
 			id: "paragraph-menu",
@@ -248,8 +135,6 @@ export default class MoreToolsPlugin extends Plugin {
 		this.saveNow();
 		document.body.removeClass("mt-psyche");
 		document.body.removeClass("mt-calm-blink");
-		this.focus.destroy();
-		this.headerEls.forEach((el) => el.remove());
 	}
 
 	/** The 段落菜单 for the paragraph the cursor is in, beside the cursor. */
@@ -259,44 +144,6 @@ export default class MoreToolsPlugin extends Plugin {
 		const head = view.state.selection.main.head;
 		const c = view.coordsAtPos(head) ?? { left: 40, bottom: 120 };
 		openParagraphMenu(this.app, view, view.state.doc.lineAt(head).number, { x: c.left, y: c.bottom + 4 });
-	}
-
-	/** Focus mode writes in the editor, so a note in reading view switches to editing first. */
-	private async toggleFocus(view?: MarkdownView) {
-		const v = view ?? this.app.workspace.getActiveViewOfType(MarkdownView);
-		if (!this.focus.on && v && v.getMode() === "preview") {
-			await v.setState({ ...v.getState(), mode: "source" }, { history: false });
-		}
-		this.focus.toggle();
-		if (this.focus.on && v) v.editor.focus();
-	}
-
-	/** Side panels close for focus mode and open again after it, if they were open. */
-	private onFocusChange(on: boolean) {
-		// Every open editor marks (or stops marking) the paragraph being written.
-		this.app.workspace.iterateAllLeaves((leaf) => {
-			const cm = (leaf.view as unknown as { editor?: { cm?: { dispatch(t: unknown): void } } }).editor?.cm;
-			try {
-				cm?.dispatch({ effects: focusToggled.of(null) });
-			} catch {
-				// an editor that is being taken down: nothing to mark
-			}
-		});
-		type Split = { collapsed?: boolean; collapse(): void; expand(): void };
-		const ws = this.app.workspace as unknown as { leftSplit?: Split; rightSplit?: Split };
-		if (on) {
-			this.reopenSplits = [];
-			for (const split of [ws.leftSplit, ws.rightSplit]) {
-				if (split && split.collapsed === false) {
-					split.collapse();
-					this.reopenSplits.push(split);
-				}
-			}
-		} else {
-			// On a phone the side panels are drawers: leave them shut.
-			if (!Platform.isMobile) this.reopenSplits.forEach((s) => s.expand());
-			this.reopenSplits = [];
-		}
 	}
 
 	/** Turns the phone interface and note styling on or off. */
@@ -350,20 +197,8 @@ export default class MoreToolsPlugin extends Plugin {
 		}
 	}
 
-	private cmOf(view: MarkdownView): EditorView | null {
-		return (view.editor as unknown as { cm?: EditorView }).cm ?? null;
-	}
-
-	/** Folding works in the editor, so a note in reading view switches to editing first. */
-	private async toggleFold(view: MarkdownView) {
-		if (view.getMode() === "preview") {
-			await view.setState({ ...view.getState(), mode: "source" }, { history: false });
-		}
-		const cm = this.cmOf(view);
-		if (cm) this.fold.toggle(cm);
-	}
-
-	/** Earlier versions could switch the reading view off; put Obsidian's own defaults back. */
+	/** Earlier versions could switch the reading view off; put Obsidian's own defaults back,
+	 *  and drop settings that no longer do anything. */
 	private restoreViewDefaults() {
 		const saved = this.settings.savedViewConfig;
 		const vault = this.app.vault as unknown as { setConfig?: (key: string, value: unknown) => void };
@@ -372,60 +207,18 @@ export default class MoreToolsPlugin extends Plugin {
 			vault.setConfig("livePreview", saved.livePreview ?? true);
 		}
 		const data = this.settings as unknown as Record<string, unknown>;
-		if ("savedViewConfig" in data || "singleView" in data) {
-			delete data.savedViewConfig;
-			delete data.singleView;
+		// Also what 折叠阅读 kept (removed in 1.19): its DeepSeek key, levels and cached picks.
+		const gone = ["savedViewConfig", "singleView", "apiKey", "baseUrl", "model", "lastLevel", "folded", "picks"];
+		if (gone.some((k) => k in data)) {
+			for (const k of gone) delete data[k];
 			this.saveSoon();
 		}
-	}
-
-	foldedLevel(path: string): Level | null {
-		return this.settings.folded[path] ?? null;
-	}
-
-	rememberFold(path: string, level: Level | null) {
-		if (level === null) delete this.settings.folded[path];
-		else this.settings.folded[path] = level;
-		this.saveSoon();
 	}
 
 	openSettings() {
 		const setting = (this.app as unknown as { setting?: { open(): void; openTabById(id: string): void } }).setting;
 		setting?.open();
 		setting?.openTabById(this.manifest.id);
-	}
-
-	addPicks(picks: Map<string, Pick>) {
-		for (const [hash, pick] of picks) {
-			this.cache.delete(hash);
-			this.cache.set(hash, pick);
-			this.settings.picks[hash] = [pick.key, pick.core, pick.spine ? 1 : 0];
-		}
-		this.prunePicks();
-		this.saveSoon();
-	}
-
-	/** Paragraphs in the note being read: move their picks to the back of the line, so the
-	 *  ones cleared out first are those no open note has used for the longest time. */
-	touchPicks(hashes: string[]) {
-		for (const hash of hashes) {
-			const pick = this.cache.get(hash);
-			if (!pick) continue;
-			this.cache.delete(hash);
-			this.cache.set(hash, pick);
-		}
-	}
-
-	/** Every edit to a paragraph leaves its old pick behind. Keep the newest MAX_PICKS so the
-	 *  settings file stops growing; a paragraph whose pick was cleared out is simply asked again. */
-	private prunePicks() {
-		let extra = this.cache.size - MAX_PICKS;
-		if (extra <= 0) return;
-		for (const hash of this.cache.keys()) {
-			if (extra-- <= 0) break;
-			this.cache.delete(hash);
-			delete this.settings.picks[hash];
-		}
 	}
 
 	/** Something changed since the last save. */
@@ -549,7 +342,7 @@ class MoreToolsSettingTab extends PluginSettingTab {
 			}),
 		);
 
-		const typing = group("打字手感", "这一组要先打开「更好的页面」。想专心写的时候，点笔记右上角的专注按钮，或在命令面板搜「专注写作」。");
+		const typing = group("打字手感", "这一组要先打开「更好的页面」。");
 		const motion = (
 			icon: string,
 			color: string,
@@ -577,34 +370,5 @@ class MoreToolsSettingTab extends PluginSettingTab {
 		motion("timer", "#5856D6", "光标停手才闪", "打字时光标一直亮着，停手半秒后才柔和地一明一暗。要先打开「光标滑动」。", "calm", "calmBlink", () => s.ios && s.caretGlide);
 		motion("scroll-text", "#34C759", "打字机滚动", "正在写的那一行停在屏幕中间偏下，不再贴着键盘往下挤；写到笔记末尾也能往上走。", "typewriter", "typewriter", () => s.ios);
 		refresh();
-
-		const fold = group("折叠阅读", "在 platform.deepseek.com 的 API keys 页面创建密钥。换用其他兼容 OpenAI 的服务时，才需要改模型和接口地址。");
-		row(fold, "key-round", "#FFCC00", "DeepSeek 密钥").addText((t) => {
-			t.inputEl.type = "password";
-			t.setPlaceholder("sk-...")
-				.setValue(s.apiKey)
-				.onChange((v) => {
-					s.apiKey = v.trim();
-					this.plugin.saveSoon();
-				});
-		});
-		row(fold, "cpu", "#5AC8FA", "模型").addText((t) =>
-			t
-				.setPlaceholder(DEFAULTS.model)
-				.setValue(s.model)
-				.onChange((v) => {
-					s.model = v.trim() || DEFAULTS.model;
-					this.plugin.saveSoon();
-				}),
-		);
-		row(fold, "link", "#8E8E93", "接口地址").addText((t) =>
-			t
-				.setPlaceholder(DEFAULTS.baseUrl)
-				.setValue(s.baseUrl)
-				.onChange((v) => {
-					s.baseUrl = v.trim() || DEFAULTS.baseUrl;
-					this.plugin.saveSoon();
-				}),
-		);
 	}
 }
