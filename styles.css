@@ -54,7 +54,9 @@ body.bounce-on .ios-glass-clear { background-color: transparent !important; back
 
 /* ---------- 按下反馈（iOS：行变灰，按钮变淡并微缩） ---------- */
 body.bounce-on .nav-file-title, body.bounce-on .nav-folder-title { transition: background-color 250ms ease; }
-body.bounce-on .nav-file-title:active, body.bounce-on .nav-folder-title:active { background-color: var(--background-modifier-hover); transition: none; }
+/* 手机上由插件判断是「点」还是「滑」，只给点的那一行变灰（src/ios/ui.ts setupRowPress）；电脑上照旧用 :active */
+body.bounce-on .nav-file-title.ios-pressed, body.bounce-on .nav-folder-title.ios-pressed,
+body.bounce-on:not(.is-mobile) .nav-file-title:active, body.bounce-on:not(.is-mobile) .nav-folder-title:active { background-color: var(--background-modifier-hover); transition: none; }
 body.bounce-on .clickable-icon, body.bounce-on .ios-glass button, body.bounce-on .mobile-navbar-action, body.bounce-on .view-action {
   transition: opacity 220ms ease, transform 220ms cubic-bezier(.2,.9,.3,1.3);
 }
