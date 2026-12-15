@@ -236,6 +236,7 @@ export class IosUi extends Component {
     // 每个功能单独启动：一个出错不会连累后面的，并且把错误直接显示出来
     const safe = (name, fn) => { try { const r = fn(); if (r && r.catch) r.catch((e) => new Notice(`More Tools：「${name}」出错：${e && e.message}`, 10000)); } catch (e) { new Notice(`More Tools：「${name}」出错：${e && e.message}`, 10000); console.error(e); } };
     safe('右滑按钮', () => this.setupSwipe());
+    safe('文件行按下变灰', () => this.setupRowPress());
     safe('液态玻璃', () => this.setupGlass());
     safe('点顶部回顶', () => this.setupTapTop());
     safe('设置按钮', () => this.setupSettingsButton());
@@ -936,6 +937,38 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
     };
     this.registerDomEvent(document, 'touchmove', stopMove, { capture: true, passive: true });
     this.registerDomEvent(document, 'pointermove', (e) => { if (startedInBar && e.pointerType !== 'mouse') stopMove(e); }, { capture: true, passive: true });
+  }
+
+  /* ---------- 文件列表：按下变灰，像 iOS 那样只给「点」，不给「滑」 ----------
+   * 以前用 :active，安卓上手指一碰就变灰，滑列表时经过的每一行都闪一下。
+   * 现在按住 90 毫秒、手指没挪开才变灰；一挪就取消；很快点一下也补一下灰再淡掉。
+   */
+  setupRowPress() {
+    const ROW = '.nav-files-container .nav-file-title, .nav-files-container .nav-folder-title';
+    let row = null, x0 = 0, y0 = 0, timer = 0;
+    const on = (el) => el && el.classList.add('ios-pressed');
+    const off = (el) => el && el.classList.remove('ios-pressed');
+    const cancel = () => { clearTimeout(timer); timer = 0; off(row); row = null; };
+    this.registerDomEvent(document, 'touchstart', (e) => {
+      cancel();
+      if (e.touches.length !== 1) return;
+      const t = e.target instanceof Element ? e.target.closest(ROW) : null;
+      if (!t) return;
+      row = t; x0 = e.touches[0].clientX; y0 = e.touches[0].clientY;
+      timer = setTimeout(() => { timer = 0; on(row); }, 90);
+    }, { capture: true, passive: true });
+    this.registerDomEvent(document, 'touchmove', (e) => {
+      if (!row || !e.touches[0]) return;
+      if (Math.abs(e.touches[0].clientX - x0) > 8 || Math.abs(e.touches[0].clientY - y0) > 8) cancel();
+    }, { capture: true, passive: true });
+    this.registerDomEvent(document, 'touchend', () => {
+      if (!row) return;
+      const r = row; row = null;
+      if (timer) { clearTimeout(timer); timer = 0; on(r); }   // 很快的一下：也要看得到按下
+      setTimeout(() => off(r), 120);
+    }, { capture: true, passive: true });
+    this.registerDomEvent(document, 'touchcancel', cancel, { capture: true, passive: true });
+    this.register(() => { cancel(); document.querySelectorAll('.ios-pressed').forEach(off); });
   }
 
   /* ---------- 底部弹出的菜单 / 面板：整块磨砂玻璃，里面的白卡片变半透明 ---------- */
