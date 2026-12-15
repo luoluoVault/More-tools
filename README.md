@@ -4,7 +4,7 @@ A growing set of small writing tools for [Obsidian](https://obsidian.md). Works 
 
 ## Psyche 排版
 
-Notes take the typography of psyche.co articles, measured from the site: on phones 17px serif text on 30px lines, headings 25px, title 40px; on desktop 19px on 34px lines, headings 32px, title 56px. 24px between paragraphs, 16px between list items, 48px above and 32px below headings, text #443D3D on #F4F1EA, headings in deep red. Chinese uses the system serif (Songti / Noto Serif CJK), as psyche.co does. Editing (live preview) and reading view lay the text out the same, so switching between them does not move it: runs of blank lines and blank lines at the top collapse as in reading view, and both views reserve scrollbar space alike. The core styles hold even under a theme or CSS snippet. Turn it off in Settings → More Tools.
+Notes take the typography of psyche.co articles, measured from the site: on phones 17px serif text on 30px lines, headings 25px, title 40px; on desktop 19px on 34px lines, headings 32px, title 56px. 24px between paragraphs, 16px between list items, 48px above and 32px below headings, text #443D3D on the same background as the rest of the app, headings in deep red. Chinese uses the system serif (Songti / Noto Serif CJK), as psyche.co does. Editing (live preview) and reading view lay the text out the same, so switching between them does not move it: runs of blank lines and blank lines at the top collapse as in reading view, and both views reserve scrollbar space alike. The core styles hold even under a theme or CSS snippet. Turn it off in Settings → More Tools.
 
 ## 更好的页面
 

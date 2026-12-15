@@ -513,7 +513,8 @@ body.bounce-on .nav-files-container .tree-item.ios-pinned { order: -1 !important
    25px/30px, title 40px/48px. Desktop: 19px on 34px, headings 32px/40px, title
    56px/64px. 24px between paragraphs, 16px between list items, 48px above and
    32px below headings. Serif throughout (Chinese falls back to the system serif,
-   as on psyche.co), text #443D3D on #F4F1EA, headings #971005.
+   as on psyche.co), text #443D3D, headings #971005. The page keeps the same background
+   as the rest of the app (psyche.co's cream #F4F1EA made notes look cut off from it).
    The core properties are set with !important so a theme or snippet cannot
    quietly override them. */
 
@@ -568,13 +569,8 @@ body.mt-psyche .workspace-leaf-content[data-type="markdown"] :is(.markdown-sourc
 
 body.mt-psyche.theme-light .workspace-leaf-content[data-type="markdown"],
 body.mt-psyche.theme-light .workspace-leaf-content[data-type="markdown"] :is(.markdown-source-view, .markdown-preview-view, .cm-scroller) {
-	--background-primary: #f4f1ea;
 	--text-normal: #443d3d;
 	--text-muted: #716c6c;
-}
-
-body.mt-psyche.theme-light .workspace-leaf-content[data-type="markdown"] :is(.view-content, .markdown-source-view, .cm-editor, .cm-scroller, .markdown-reading-view, .markdown-preview-view) {
-	background-color: #f4f1ea !important;
 }
 
 /* Body text. */

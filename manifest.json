@@ -1,7 +1,7 @@
 {
 	"id": "more-tools",
 	"name": "More Tools",
-	"version": "1.19.0",
+	"version": "1.19.1",
 	"minAppVersion": "1.4.0",
 	"description": "Small writing tools: add spaces between Chinese and English, and a nicer phone interface with bounce scrolling, swipe actions and liquid glass.",
 	"author": "luoluoVault",
