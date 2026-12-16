@@ -3,6 +3,7 @@
    menus that grow out of their button, a meta line under the title, tidier sidebar, and note styling.
    Ported from the standalone bounce-scroll plugin; works on raw DOM, so it is left untyped. */
 import { Component, Platform, Menu, Notice, TFile, setIcon, Modal, apiVersion } from 'obsidian';
+import { IOS, springEasing, springEasingOver } from './spring';
 
 /* ---------- 按 iOS UIScrollView 的物理模型 ----------
  * 1. 拉过边缘：橡皮筋阻尼 b = (1 - 1/(x*c/d + 1)) * d，c = 0.55
@@ -136,6 +137,7 @@ export class IosUi extends Component {
     document.body.classList.add('bounce-on');
     this.register(() => document.body.classList.remove('bounce-on'));
     this.setupWatch();
+    try { this.setupSpringVars(); } catch (e) { console.error(e); }
     try { this.setupPickSections(); } catch (e) { console.error(e); }
     try { this.setupFolderMotion(); } catch (e) { console.error(e); }
     if (!Platform.isMobile) {
@@ -237,6 +239,7 @@ export class IosUi extends Component {
     const safe = (name, fn) => { try { const r = fn(); if (r && r.catch) r.catch((e) => new Notice(`More Tools：「${name}」出错：${e && e.message}`, 10000)); } catch (e) { new Notice(`More Tools：「${name}」出错：${e && e.message}`, 10000); console.error(e); } };
     safe('右滑按钮', () => this.setupSwipe());
     safe('文件行按下变灰', () => this.setupRowPress());
+    safe('开关拉长', () => this.setupSwitchMotion());
     safe('液态玻璃', () => this.setupGlass());
     safe('点顶部回顶', () => this.setupTapTop());
     safe('设置按钮', () => this.setupSettingsButton());
@@ -718,10 +721,36 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
     this.register(() => { unwatch(); clearTimeout(t); style.remove(); });
   }
 
+  /* ---------- iOS 的弹簧（数值来自 prism_ui 在 iOS 上的实测）：算成 CSS 曲线，挂在 body 上给样式表用 ---------- */
+  setupSpringVars() {
+    const b = document.body.style;
+    const set = (name, v) => { b.setProperty(name, v); this.register(() => b.removeProperty(name)); };
+    const pop = springEasing(IOS.menuOpen), corner = springEasing(IOS.menuCorners), push = springEasing(IOS.push, IOS.pushSpeed);
+    this.springs = { pop, corner, push, drop: springEasingOver(IOS.droplet, IOS.dropletMs), alert: springEasingOver(IOS.alert, IOS.alertMs), release: springEasing(IOS.release) };
+    set('--mt-ease-pop', pop.easing); set('--mt-pop-ms', pop.duration + 'ms');
+    set('--mt-ease-corner', corner.easing); set('--mt-corner-ms', corner.duration + 'ms'); set('--mt-corner-delay', IOS.menuCornersDelayMs + 'ms');
+    set('--mt-ease-drop', this.springs.drop); set('--mt-drop-ms', IOS.dropletMs + 'ms');
+    set('--mt-ease-alert', this.springs.alert); set('--mt-alert-ms', IOS.alertMs + 'ms');
+    set('--mt-ease-push', push.easing); set('--mt-push-ms', push.duration + 'ms');
+  }
+
   /* ---------- 顶部按钮弹出的菜单：不从底部升起，而是从按钮里「长」出来（iOS 26 液态玻璃） ---------- */
   setupPopoverMorph() {
     let last = { t: 0, r: null };
+    // 长按：记下手指按在哪、按了多久、有没有挪开。长按弹出的菜单从手指那里长出来（iOS 的上下文菜单）
+    let press = { t: 0 };
+    const pressAnchor = () => {
+      const now = performance.now();
+      if (!press.t || press.moved || now - press.t > 2500) return null;
+      if ((press.up || now) - press.t < 350) return null;
+      const el = press.el;
+      if (!(el instanceof Element) || el.closest('.menu, input, textarea, select, .modal')) return null;
+      return { t: press.t, x: press.x, y: press.y, el: null };
+    };
+    const probeAll = () => document.querySelectorAll('.menu.mod-sheet').forEach((mn) => { if (mn.getClientRects().length && (!mn.classList.contains('ios-popover') || mn.classList.contains('ios-pop-closing'))) { apply(mn); if (mn.classList.contains('ios-popover')) watchClose(mn); } });
     this.registerDomEvent(document, 'pointerdown', (e) => {
+      press = { t: performance.now(), x: e.clientX, y: e.clientY, up: 0, moved: false, el: e.target };
+      if (e.pointerType !== 'mouse') { const t0 = press.t; for (const ms of [420, 650, 900]) setTimeout(() => { if (press.t === t0) probeAll(); }, ms); }
       // 底部导航栏：按在图标、图标的 svg/path 上都算这颗按钮（不再用手指位置瞎猜）
       const btn = e.target.closest && e.target.closest('.mobile-navbar-action, .clickable-icon, button, .view-action');
       if (!btn) return;
@@ -733,43 +762,76 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
         setTimeout(probe, 120);
       }
     }, true);
+    this.registerDomEvent(document, 'pointermove', (e) => { if (press.t && !press.up && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 10) press.moved = true; }, { capture: true, passive: true });
+    const lifted = () => { if (press.t && !press.up) press.up = performance.now(); };
+    this.registerDomEvent(document, 'pointerup', lifted, { capture: true, passive: true });
+    this.registerDomEvent(document, 'pointercancel', lifted, { capture: true, passive: true });
+    this.registerDomEvent(document, 'contextmenu', () => { requestAnimationFrame(() => requestAnimationFrame(probeAll)); setTimeout(probeAll, 120); }, true);
     const apply = (menu) => {
-      if (performance.now() - last.t > 1500 || !last.r) return;
+      // 先看是不是刚点了顶部/底部的按钮；不是的话，再看是不是长按
+      let src = null;
+      if (last.r && performance.now() - last.t <= 1500) src = { t: last.t, r: last.r, el: last.el };
+      else src = pressAnchor();
+      if (!src) return;
       // 同一次点击只处理一次
-      if (menu.dataset.popTap === String(last.t)) return;
-      menu.dataset.popTap = String(last.t);
+      if (menu.dataset.popTap === String(src.t)) return;
+      menu.dataset.popTap = String(src.t);
       // Obsidian 会重复使用同一个菜单（关的时候只藏起来，下次再拿出来）：
       // 把上一次留下的关闭状态、还停在「缩回去」那一帧的动画都清掉，从头再来
       menu.getAnimations().forEach((a) => { if (!(window.CSSAnimation && a instanceof CSSAnimation)) a.cancel(); });
-      menu.classList.remove('ios-popover', 'ios-pop-closing', 'is-dissolve', 'is-to-button', 'ios-pop-settled');
+      menu.classList.remove('ios-popover', 'ios-pop-closing', 'is-dissolve', 'is-to-button', 'is-shrink', 'ios-pop-press', 'ios-pop-settled');
       void menu.offsetWidth;
-      const r = last.r, W = window.innerWidth, H = window.innerHeight;
+      const W = window.innerWidth, H = window.innerHeight;
       const width = Math.min(236, W - 24);
-      const right = Math.max(10, W - (r.right + 14));
-      // 底部导航栏的按钮（比如右下角 ≡）：菜单从按钮往上长，底边盖住按钮
-      const fromBottom = r.top > H / 2;
-      const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-      const bottomGap = Math.max(10, H - r.top + 8);  // 停在导航栏上方，不压住它
+      const isPress = !src.el;
+      let right, fromBottom, cx, cy, bottomGap, top, maxh, short;
+      if (!isPress) {
+        const r = src.r;
+        right = Math.max(10, W - (r.right + 14));
+        // 底部导航栏的按钮（比如右下角 ≡）：菜单从按钮往上长，底边盖住按钮
+        fromBottom = r.top > H / 2;
+        cx = r.left + r.width / 2; cy = r.top + r.height / 2;
+        bottomGap = Math.max(10, H - r.top + 8);  // 停在导航栏上方，不压住它
+        top = fromBottom ? 0 : Math.max(10, r.top - 6);
+        maxh = Math.round(fromBottom ? Math.min(H * 0.56, r.bottom - 110) : Math.min(H * 0.56, H - top - 110));
+        short = Math.min(r.width, r.height) || 44;
+      } else {
+        // 长按：菜单以手指为中心左右摆开；手指在屏幕下半，菜单开在手指上方，否则开在下方
+        cx = src.x; cy = src.y;
+        const left = Math.max(10, Math.min(W - width - 10, cx - width / 2));
+        right = W - left - width;
+        fromBottom = cy > H * 0.55;
+        top = fromBottom ? 0 : cy + 14;
+        bottomGap = H - cy + 14;
+        maxh = Math.round(fromBottom ? Math.min(H * 0.56, cy - 14 - 60) : Math.min(H * 0.56, H - top - 40));
+        short = 44;   // 手指按下的那一块，按 iOS 的 44pt 算
+      }
       menu.classList.add('ios-popover');
       menu.classList.toggle('ios-pop-up', fromBottom);
-      const top = fromBottom ? 0 : Math.max(10, r.top - 6);
+      menu.classList.toggle('ios-pop-press', isPress);
       menu.style.setProperty('--pop-top', top + 'px');
       menu.style.setProperty('--pop-bottom', bottomGap + 'px');
       menu.style.setProperty('--pop-right', right + 'px');
       menu.style.setProperty('--pop-w', width + 'px');
-      const maxh = Math.round(fromBottom ? Math.min(H * 0.56, r.bottom - 110) : Math.min(H * 0.56, H - top - 110));
       menu.style.setProperty('--pop-maxh', maxh + 'px');
-      // 水滴的路线：从按钮中心出发，飞到菜单中心（录屏里是往左下斜着飞过去的）
-      const h = menu.offsetHeight || 300;
-      const mcx = (W - right) - width / 2, mcy = fromBottom ? (H - bottomGap - Math.min(h, maxh) / 2) : top + Math.min(h, maxh) / 2;
-      const dx = Math.round(cx - mcx), dy = Math.round(cy - mcy);
+      // 水滴的路线：从按钮（或手指）中心出发，飞到菜单中心（录屏里是往左下斜着飞过去的）
+      const h = Math.min(menu.offsetHeight || 300, maxh);
+      const mleft = (W - right) - width, mtop = fromBottom ? (H - bottomGap - h) : top;
+      const dx = Math.round(cx - (mleft + width / 2)), dy = Math.round(cy - (mtop + h / 2));
+      // 起点大小照 iOS：先是一颗圆珠，宽 = 按钮短边的 0.41 倍，再撑成菜单
+      const sx0 = Math.min(1, 0.41 * short / width), sy0 = Math.min(1, width * sx0 / Math.max(h, 1));
       menu.style.setProperty('--dx', dx + 'px');
       menu.style.setProperty('--dy', dy + 'px');
-      menu.dataset.dx = dx; menu.dataset.dy = dy;
+      menu.style.setProperty('--sx0', sx0.toFixed(4));
+      menu.style.setProperty('--sy0', sy0.toFixed(4));
+      menu.dataset.dx = dx; menu.dataset.dy = dy; menu.dataset.sx0 = sx0; menu.dataset.sy0 = sy0;
+      // 没有按钮可回去时，菜单朝它长出来的地方缩小、淡掉：记下那一点在菜单里的位置
+      menu.dataset.ox = Math.round(Math.max(0, Math.min(width, cx - mleft)));
+      menu.dataset.oy = Math.round(Math.max(0, Math.min(h, cy - mtop)));
       menu.style.setProperty('--pop-origin', '50% 50%');
       // 按钮「变成」了菜单：菜单开着时，原来那颗按钮先藏起来，菜单没了再回来
       // 录屏里消失的是「…」所在的整条按钮胶囊，不只是那一颗按钮
-      let btn = last.el;
+      let btn = src.el;
       if (btn) {
         let p = btn;
         for (let i = 0; i < 4 && p.parentElement; i++) {
@@ -811,11 +873,17 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
       { transform: 'translateY(0) scale(1)', opacity: 1 },
       { transform: 'translateY(8px) scale(1.05)', opacity: 0 },
     ];
-    const TO_BUTTON = (dx, dy) => [
-      { transform: 'translate(0px, 0px) scale(1, 1)', borderRadius: '22px', opacity: 1 },
-      { transform: `translate(${dx}px, ${dy}px) scale(.12, .09)`, borderRadius: '50%', opacity: 0 },
+    const TO_BUTTON = (el) => [
+      { transform: 'translate(0px, 0px) scale(1, 1)', borderRadius: getComputedStyle(el).borderTopLeftRadius || '22px', opacity: 1 },
+      { transform: `translate(${+el.dataset.dx || 0}px, ${+el.dataset.dy || 0}px) scale(${+el.dataset.sx0 || 0.12}, ${+el.dataset.sy0 || 0.09})`, borderRadius: '50%', opacity: 0 },
     ];
-    const BACK_EASE = 'linear(0, 0.0213, 0.0730, 0.1422, 0.2201, 0.3005, 0.3794, 0.4543, 0.5237, 0.5869, 0.6436, 0.6939, 0.7382, 0.7769, 0.8104, 0.8394, 0.8643, 0.8856, 0.9037, 0.9192, 0.9322, 0.9433, 0.9526, 0.9604, 0.9670, 0.9725, 0.9771, 0.9810, 0.9842, 0.9869, 0.9892, 0.9910, 0.9926, 0.9938, 0.9949, 0.9958, 0.9965, 0.9971, 0.9976, 0.9981, 1)';
+    // iOS 把菜单收回按钮用的「水滴」弹簧（刚度 165、阻尼比 0.8），在 0.5 秒里放完
+    const BACK_EASE = springEasingOver(IOS.droplet, IOS.dropletMs);
+    // 没有按钮可回去（长按出来的菜单）：朝手指那一点缩到 0.8 倍、同时淡掉，0.2 秒
+    const SHRINK = [
+      { transform: 'scale(1)', opacity: 1 },
+      { transform: `scale(${IOS.menuShrinkScale})`, opacity: 0 },
+    ];
     let pickedItem = false;
     this.registerDomEvent(document, 'pointerdown', (e) => { pickedItem = !!(e.target.closest && e.target.closest('.ios-popover .menu-item')); }, true);
     // 只有「往下移走 / 变透明」才算关闭；别的样式改动不算（之前误判，菜单会自己缩回去）
@@ -827,6 +895,8 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
       const op = last.opacity;
       return moving(String(last.transform || '')) || moving(String(last.translate || '')) || String(op) === '0';
     };
+    const plugin = this;
+    const slidesPage = (kf) => Array.isArray(kf) && kf.length === 2 && kf.every((f) => f && /^translateX\(-?[0-9.]+%\)$/.test(String(f.transform || '')));
     const origAnimate = Element.prototype.animate;
     Element.prototype.animate = function (kf, opts) {
       // 打开：Obsidian 自己也会放一段「从底部往上滑」的动画，而且它的优先级比我们的高，
@@ -836,9 +906,21 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
         return origAnimate.call(this, [], { duration: d });
       }
       if (this.classList && this.classList.contains('ios-popover') && looksLikeLeaving(kf)) {
-        this.classList.add('ios-pop-closing', pickedItem ? 'is-dissolve' : 'is-to-button');
+        const kind = this.classList.contains('ios-pop-press') ? 'is-shrink' : pickedItem ? 'is-dissolve' : 'is-to-button';
+        this.classList.add('ios-pop-closing', kind);
+        if (reduceMotion()) return origAnimate.call(this, [{ opacity: 1 }, { opacity: 0 }], { duration: 120, fill: 'forwards' });
+        if (kind === 'is-shrink') {
+          this.style.setProperty('--pop-origin', `${+this.dataset.ox || 0}px ${+this.dataset.oy || 0}px`);
+          return origAnimate.call(this, SHRINK, { duration: IOS.menuShrinkMs, easing: 'cubic-bezier(0,0,.58,1)', fill: 'forwards' });
+        }
         if (pickedItem) return origAnimate.call(this, DISSOLVE, { duration: 150, easing: 'cubic-bezier(.2,.6,.4,1)', fill: 'forwards' });
-        return origAnimate.call(this, TO_BUTTON(+this.dataset.dx || 0, +this.dataset.dy || 0), { duration: 390, easing: BACK_EASE, fill: 'forwards' });
+        return origAnimate.call(this, TO_BUTTON(this), { duration: IOS.dropletMs, easing: BACK_EASE, fill: 'forwards' });
+      }
+      // 设置里点进下一页、点返回：Obsidian 用 0.15 秒的固定曲线滑页。换成 iOS 推页的弹簧
+      // （临界阻尼、0.3 秒，一出发就是每秒 9 个页宽的速度），两页一起换，保持同步。手指拖着返回的那一段不动。
+      if (opts && typeof opts === 'object' && opts.duration === 150 && (opts.easing === 'ease-out' || opts.easing === 'cubic-bezier(0.33, 1, 0.68, 1)')
+        && plugin.springs && !reduceMotion() && this.closest && this.closest('.modal.mod-settings') && slidesPage(kf)) {
+        return origAnimate.call(this, kf, { ...opts, duration: plugin.springs.push.duration, easing: plugin.springs.push.easing });
       }
       return origAnimate.call(this, kf, opts);
     };
@@ -849,7 +931,7 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
       const ao = new MutationObserver(() => {
         if (menu.classList.contains('ios-pop-closing')) return;
         const s = menu.style;
-        if (moving(s.transform) || moving(s.translate) || s.opacity === '0') { menu.classList.add('ios-pop-closing', pickedItem ? 'is-dissolve' : 'is-to-button'); ao.disconnect(); }
+        if (moving(s.transform) || moving(s.translate) || s.opacity === '0') { menu.classList.add('ios-pop-closing', menu.classList.contains('ios-pop-press') ? 'is-shrink' : pickedItem ? 'is-dissolve' : 'is-to-button'); ao.disconnect(); }
       });
       menu._iosAo = ao;
       ao.observe(menu, { attributes: true, attributeFilter: ['style'] });
@@ -941,10 +1023,11 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
 
   /* ---------- 文件列表：按下变灰，像 iOS 那样只给「点」，不给「滑」 ----------
    * 以前用 :active，安卓上手指一碰就变灰，滑列表时经过的每一行都闪一下。
-   * 现在按住 90 毫秒、手指没挪开才变灰；一挪就取消；很快点一下也补一下灰再淡掉。
+   * 现在按住 150 毫秒（iOS 的值）、手指没挪开才变灰；一挪就取消；很快点一下也补一下灰再淡掉。
    */
   setupRowPress() {
-    const ROW = '.nav-files-container .nav-file-title, .nav-files-container .nav-folder-title';
+    // 设置里的开关也一样：按住才把圆钮托起来，滑过去不托（prism_ui 的开关）
+    const ROW = '.nav-files-container .nav-file-title, .nav-files-container .nav-folder-title, .checkbox-container';
     let row = null, x0 = 0, y0 = 0, timer = 0;
     const on = (el) => el && el.classList.add('ios-pressed');
     const off = (el) => el && el.classList.remove('ios-pressed');
@@ -955,7 +1038,8 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
       const t = e.target instanceof Element ? e.target.closest(ROW) : null;
       if (!t) return;
       row = t; x0 = e.touches[0].clientX; y0 = e.touches[0].clientY;
-      timer = setTimeout(() => { timer = 0; on(row); }, 90);
+      // iOS 的 UIScrollView 先把手指按住 150 毫秒，没滑才让那一行变灰（prism_ui 的实测值）
+      timer = setTimeout(() => { timer = 0; on(row); }, IOS.pressRevealMs);
     }, { capture: true, passive: true });
     this.registerDomEvent(document, 'touchmove', (e) => {
       if (!row || !e.touches[0]) return;
@@ -965,10 +1049,43 @@ body.bounce-on.ios-custom-font{--font-text-theme:"iOS手感字体",-apple-system
       if (!row) return;
       const r = row; row = null;
       if (timer) { clearTimeout(timer); timer = 0; on(r); }   // 很快的一下：也要看得到按下
-      setTimeout(() => off(r), 120);
+      // 开关被点一下：圆钮托起来停 0.2 秒再放下（iOS 的值）
+      setTimeout(() => off(r), r.classList.contains('checkbox-container') ? IOS.switchTapHoldMs : 120);
     }, { capture: true, passive: true });
     this.registerDomEvent(document, 'touchcancel', cancel, { capture: true, passive: true });
     this.register(() => { cancel(); document.querySelectorAll('.ios-pressed').forEach(off); });
+  }
+
+  /* ---------- 开关拨动时，圆钮在半路被拉长（iOS：滑到一半最长，两头复原） ----------
+   * 数值来自 prism_ui 的开关：圆钮 24，走到一半拉成 34×22；按住时圆钮 40，走到一半再宽 10、矮 2。
+   * 圆钮的位置走 300 毫秒的 easeOutBack，拉长的程度 = sin(π × 走了多少)，这里按同一条曲线算成关键帧。
+   */
+  setupSwitchMotion() {
+    // Flutter 的 Curves.easeOutBack = cubic-bezier(.175, .885, .32, 1.275)
+    const bez = (x1, y1, x2, y2) => (t) => {
+      let lo = 0, hi = 1, u = t;
+      for (let i = 0; i < 24; i++) { u = (lo + hi) / 2; const x = 3 * x1 * u * (1 - u) ** 2 + 3 * x2 * u * u * (1 - u) + u ** 3; if (x < t) lo = u; else hi = u; }
+      return 3 * y1 * u * (1 - u) ** 2 + 3 * y2 * u * u * (1 - u) + u ** 3;
+    };
+    const back = bez(0.175, 0.885, 0.32, 1.275);
+    const frames = (sx, sy) => {
+      const kf = [];
+      for (let i = 0; i <= 20; i++) {
+        const st = Math.sin(Math.PI * Math.max(0, Math.min(1, back(i / 20))));
+        kf.push({ offset: i / 20, scale: `${(1 + (sx - 1) * st).toFixed(4)} ${(1 + (sy - 1) * st).toFixed(4)}` });
+      }
+      return kf;
+    };
+    const FREE = frames(34 / 24, 22 / 24), HELD = frames(50 / 40, 38 / 40);
+    this.registerDomEvent(document, 'click', (e) => {
+      const box = e.target instanceof Element ? e.target.closest('.checkbox-container') : null;
+      if (!box || reduceMotion()) return;
+      const was = box.classList.contains('is-enabled');
+      setTimeout(() => {
+        if (box.classList.contains('is-enabled') === was || !box.animate) return;
+        try { box.animate(box.classList.contains('ios-pressed') ? HELD : FREE, { duration: IOS.switchToggleMs, pseudoElement: '::after' }); } catch (err) { /* 老内核不支持给 ::after 放动画，就只滑不拉长 */ }
+      }, 0);
+    }, true);
   }
 
   /* ---------- 底部弹出的菜单 / 面板：整块磨砂玻璃，里面的白卡片变半透明 ---------- */

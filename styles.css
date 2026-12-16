@@ -328,8 +328,9 @@ body.bounce-on .menu.mod-sheet.ios-popover {
   backdrop-filter: blur(22px) saturate(190%) brightness(1.04) !important; -webkit-backdrop-filter: blur(22px) saturate(190%) brightness(1.04) !important;
   box-shadow: 0 6px 22px rgba(0,0,0,.14), inset 0 0 0 .5px rgba(255,255,255,.7), inset 0 1px 0 rgba(255,255,255,.55) !important;
   overflow: hidden !important; contain: layout paint; will-change: transform, opacity; backface-visibility: hidden;
-  /* 苹果的弹簧模型（时长 0.45s、回弹 0.2），算成曲线直接用 */
-  animation: ios-pop-shell 0.59s linear(0, 0.0193, 0.0686, 0.1377, 0.2184, 0.3046, 0.3917, 0.4762, 0.5559, 0.6291, 0.6951, 0.7536, 0.8045, 0.8481, 0.8850, 0.9156, 0.9406, 0.9608, 0.9767, 0.9889, 0.9981, 1.0048, 1.0095, 1.0124, 1.0141, 1.0149, 1.0148, 1.0143, 1.0134, 1.0122, 1.0110, 1.0097, 1.0084, 1.0072, 1.0060, 1.0050, 1.0041, 1.0032, 1.0025, 1.0020, 1) both, ios-pop-fadein .1s ease-out both, ios-pop-round .16s cubic-bezier(.4,0,.6,1) both !important;
+  /* iOS 菜单展开的弹簧（刚度 400、阻尼比 0.754，数值来自 prism_ui 的实测），由插件算成曲线放在 --mt-ease-pop；
+     圆角用另一根稍软的弹簧（324、0.75），晚 70 毫秒才开始收成方角 */
+  animation: ios-pop-shell var(--mt-pop-ms, .46s) var(--mt-ease-pop, cubic-bezier(.2,.9,.3,1.05)) both, ios-pop-fadein .1s ease-out both, ios-pop-round var(--mt-corner-ms, .5s) var(--mt-ease-corner, ease-out) var(--mt-corner-delay, 70ms) both !important;
 }
 body.bounce-on.theme-dark .menu.mod-sheet.ios-popover {
   background: rgba(46,46,50,.58) !important;
@@ -350,12 +351,12 @@ body.bounce-on .menu.mod-sheet.ios-popover .menu-item-icon svg { width: 17px !im
 body.bounce-on .menu.mod-sheet.ios-popover .menu-item:active { background: rgba(120,120,128,.18) !important; }
 /* 外壳：只用 transform 和透明度（手机上最流畅的两种），鼓成椭圆再撑开、轻轻回弹 */
 @keyframes ios-pop-shell {
-  from { transform: translate(var(--dx), var(--dy)) scale(.12, .09); }
+  from { transform: translate(var(--dx), var(--dy)) scale(var(--sx0, .12), var(--sy0, .09)); }
   to   { transform: none; }
 }
 @keyframes ios-pop-round {
-  0%   { border-radius: 50%; }
-  100% { border-radius: 22px; }
+  0%   { border-radius: 50%; corner-shape: round; }
+  100% { border-radius: var(--mt-pop-r, 22px); corner-shape: var(--mt-corner, round); }
 }
 @keyframes ios-pop-fadein { from { opacity: 0; } to { opacity: 1; } }
 /* 内容：淡入（不再用实时模糊，太卡） */
@@ -369,7 +370,8 @@ body.bounce-on .menu.mod-sheet.ios-popover { translate: none !important; }
 /* 关闭：缩回按钮里 */
 body.bounce-on .menu.mod-sheet.ios-popover.ios-pop-closing { pointer-events: none !important; }
 body.bounce-on .menu.mod-sheet.ios-popover.ios-pop-closing.is-dissolve { animation: ios-pop-close .15s cubic-bezier(.2,.6,.4,1) forwards !important; }
-body.bounce-on .menu.mod-sheet.ios-popover.ios-pop-closing.is-to-button { animation: ios-pop-back 0.39s linear(0, 0.0213, 0.0730, 0.1422, 0.2201, 0.3005, 0.3794, 0.4543, 0.5237, 0.5869, 0.6436, 0.6939, 0.7382, 0.7769, 0.8104, 0.8394, 0.8643, 0.8856, 0.9037, 0.9192, 0.9322, 0.9433, 0.9526, 0.9604, 0.9670, 0.9725, 0.9771, 0.9810, 0.9842, 0.9869, 0.9892, 0.9910, 0.9926, 0.9938, 0.9949, 0.9958, 0.9965, 0.9971, 0.9976, 0.9981, 1) forwards !important; }
+body.bounce-on .menu.mod-sheet.ios-popover.ios-pop-closing.is-to-button { animation: ios-pop-back var(--mt-drop-ms, .5s) var(--mt-ease-drop, ease-out) forwards !important; }
+body.bounce-on .menu.mod-sheet.ios-popover.ios-pop-closing.is-shrink { animation: ios-pop-shrink .2s cubic-bezier(0,0,.58,1) forwards !important; }
 /* 缩回去时里面的字先淡掉 */
 body.bounce-on .menu.mod-sheet.ios-popover.is-to-button > * { animation: ios-pop-fadeout .1s ease-out forwards !important; }
 @keyframes ios-pop-close {
@@ -377,10 +379,15 @@ body.bounce-on .menu.mod-sheet.ios-popover.is-to-button > * { animation: ios-pop
   100% { transform: translateY(8px) scale(1.05); opacity: 0; }
 }
 @keyframes ios-pop-back {
-  from { transform: none; border-radius: 22px; opacity: 1; }
-  to   { transform: translate(var(--dx), var(--dy)) scale(.12, .09); border-radius: 50%; opacity: 0; }
+  from { transform: none; border-radius: var(--mt-pop-r, 22px); opacity: 1; }
+  to   { transform: translate(var(--dx), var(--dy)) scale(var(--sx0, .12), var(--sy0, .09)); border-radius: 50%; opacity: 0; }
 }
+@keyframes ios-pop-shrink { to { transform: scale(.8); opacity: 0; } }
 @keyframes ios-pop-fadeout { to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  body.bounce-on .menu.mod-sheet.ios-popover, body.bounce-on .menu.mod-sheet.ios-popover > * { animation: ios-pop-fadein .12s ease-out both !important; }
+  body.bounce-on .menu.mod-sheet.ios-popover.ios-pop-closing { animation: ios-pop-fadeout .12s ease-out forwards !important; }
+}
 
 /* 按钮变成菜单时，原位置空出来；菜单收起后按钮轻轻回来 */
 body.bounce-on .ios-btn-lifted { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; opacity: 0 !important; transform: scale(.22, .8) !important; transform-origin: var(--lift-origin, 85% 50%) !important; transition: opacity .16s ease, transform .18s cubic-bezier(.5,0,.75,0) !important; pointer-events: none; }
@@ -1124,4 +1131,113 @@ body.bounce-on.is-mobile .mt-recent-group {
 	.mt-para-bar {
 		transition: none;
 	}
+}
+
+/* =================== iOS 控件与动效（数值来自 prism_ui 在 iOS 上的实测，只取数值，样式是自己写的） =================== */
+
+/* ---------- 开关：52×32 的槽、24 的圆钮、四周留 4 ---------- */
+body.bounce-on.is-mobile {
+	--toggle-width: 52px;
+	--toggle-thumb-width: 24px;
+	--toggle-thumb-height: 24px;
+	--toggle-border-width: 4px;
+	--toggle-radius: 999px;
+	--toggle-thumb-radius: 999px;
+	--toggle-thumb-opacity-active: 1;
+}
+/* 圆钮滑过去：300 毫秒 easeOutBack，到头轻轻冲过一点再回来；托起和放下：150 毫秒 easeOutCubic */
+body.bounce-on.is-mobile .checkbox-container::after {
+	transition:
+		transform 300ms cubic-bezier(.175, .885, .32, 1.275),
+		width 150ms cubic-bezier(.215, .61, .355, 1),
+		height 150ms cubic-bezier(.215, .61, .355, 1),
+		margin-top 150ms cubic-bezier(.215, .61, .355, 1),
+		left 150ms cubic-bezier(.215, .61, .355, 1),
+		background-color 150ms cubic-bezier(.215, .61, .355, 1),
+		box-shadow 150ms cubic-bezier(.215, .61, .355, 1);
+}
+/* 手指只是滑过（滚动页面）时圆钮不动：Obsidian 自己的「一碰就变大」去掉，改由插件判断是不是真的按住 */
+body.bounce-on.is-mobile .checkbox-container:active::after {
+	width: var(--toggle-thumb-width);
+	height: var(--toggle-thumb-height);
+	margin-top: var(--toggle-border-width);
+	left: 0;
+	opacity: 1;
+}
+/* 按住：圆钮托起成 40 的大圆，比槽高出一圈，变白、带一点影子 */
+body.bounce-on.is-mobile .checkbox-container.ios-pressed::after,
+body.bounce-on.is-mobile .checkbox-container.ios-pressed:active::after {
+	width: 40px;
+	height: 40px;
+	margin-top: -4px;
+	left: -8px;
+	background-color: #fff;
+	box-shadow: 0 2px 6px rgba(0, 0, 0, .2);
+}
+
+/* ---------- 滑块：16 高的槽，竖条把手（44 高、4 宽，按住变 2 宽），把手两边各空 6 ---------- */
+body.bounce-on.is-mobile input[type=range] {
+	--slider-track-height: 16px;
+	--slider-thumb-width: 4px;
+	--slider-thumb-height: 44px;
+	--slider-thumb-radius: 2px;
+	--slider-thumb-y: -14px;
+	--slider-thumb-width-active: 2px;
+	--slider-thumb-height-active: 44px;
+	--slider-thumb-y-active: -14px;
+	--slider-thumb-opacity-active: 1;
+	--slider-thumb-border-width: 0px;
+	--slider-thumb-background: var(--interactive-accent);
+	--slider-thumb-background-hover: var(--interactive-accent);
+	--slider-thumb-shadow: none;
+	--slider-thumb-shadow-hover: none;
+	height: 16px;
+	border-radius: 8px;
+}
+body.bounce-on.is-mobile input[type=range]::-webkit-slider-runnable-track { height: 16px; }
+body.bounce-on.is-mobile input[type=range]::-webkit-slider-thumb { transition: width 100ms ease, background-color 100ms ease; }
+/* 填色到把手前 8 停住，把手后 8 才接上灰槽，中间空出来 */
+body.bounce-on.is-mobile input[type=range].slider {
+	background-color: transparent;
+	background-image: linear-gradient(to var(--inset-end),
+		var(--slider-fill-background) calc(var(--slider-fill-position) - 8px),
+		transparent calc(var(--slider-fill-position) - 8px),
+		transparent calc(var(--slider-fill-position) + 8px),
+		var(--slider-track-background) calc(var(--slider-fill-position) + 8px));
+}
+
+/* ---------- iPad 上的弹窗：从 1.2 倍大缩回原大小，同时淡入（iOS 的提示框，0.404 秒） ---------- */
+/* 手机上的确认框是 Obsidian 自己的底部面板，它已经是临界阻尼的弹簧，不动它；设置页也不动 */
+body.bounce-on.is-tablet .modal-container:not(:has(> .modal.mod-settings)) > .modal {
+	animation: mt-alert-in var(--mt-alert-ms, .404s) var(--mt-ease-alert, ease-out) both;
+}
+body.bounce-on.is-tablet .modal-container:not(:has(> .modal.mod-settings)) > .modal-bg {
+	animation: mt-fade-in var(--mt-alert-ms, .404s) var(--mt-ease-alert, ease-out) both;
+}
+@keyframes mt-alert-in { from { transform: scale(1.2); opacity: 0; } }
+@keyframes mt-fade-in { from { opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+	body.bounce-on.is-mobile .checkbox-container::after,
+	body.bounce-on.is-mobile input[type=range]::-webkit-slider-thumb { transition: none; }
+	body.bounce-on.is-tablet .modal-container > .modal,
+	body.bounce-on.is-tablet .modal-container > .modal-bg { animation: mt-fade-in .12s ease-out both; }
+}
+
+/* ---------- iOS 的连续圆角：圆角和直边顺滑接上，不是一段圆弧硬接 ---------- */
+/* 用 superellipse(1.67)、圆角量放大 1.5 倍：对角线上凹进去的深度和原来的圆角一样，弯的那段更长更缓。
+   不支持 corner-shape 的老内核照旧是普通圆角。只改插件自己画的卡片和浮窗，不碰 Obsidian 自己的。 */
+@supports (corner-shape: superellipse(2)) {
+	body.bounce-on {
+		--mt-corner: superellipse(1.67);
+	}
+	body.bounce-on .menu.mod-sheet.ios-popover { --mt-pop-r: 33px; border-radius: var(--mt-pop-r); corner-shape: var(--mt-corner); }
+	body.bounce-on.is-mobile .notice { border-radius: 33px !important; corner-shape: var(--mt-corner); }
+	body.bounce-on.is-mobile .nav-files-container > div > .tree-item.nav-folder,
+	body.bounce-on .markdown-rendered blockquote,
+	body.bounce-on .callout,
+	body.bounce-on .markdown-rendered pre,
+	body.bounce-on .metadata-container,
+	.ios-pick-list,
+	.mt-settings .mt-set-group { border-radius: 21px; corner-shape: var(--mt-corner); }
 }
